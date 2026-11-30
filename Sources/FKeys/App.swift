@@ -80,7 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         signal(SIGTERM, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
         source.setEventHandler {
-            NSApp.terminate(nil)
+            // Not directly: this runs inside a main-queue drain, and `.terminateLater`'s modal
+            // loop nested there could never run the main-actor tasks that give the keys back.
+            RunLoop.main.perform(inModes: [.common]) {
+                MainActor.assumeIsolated { NSApp.terminate(nil) }
+            }
         }
         source.resume()
         termSignalSource = source
