@@ -106,7 +106,7 @@ public final class HIDPPDevice {
             let me = Unmanaged<HIDPPDevice>.fromOpaque(context).takeUnretainedValue()
             MainActor.assumeIsolated { me.removed(device) }
         }, context)
-        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         // Opening the manager would open every matched device; devices are opened one by one instead.
     }
 
@@ -115,7 +115,7 @@ public final class HIDPPDevice {
         guard started else { return }
         started = false
         if let device { close(device) }
-        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue)
         IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
         IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
     }

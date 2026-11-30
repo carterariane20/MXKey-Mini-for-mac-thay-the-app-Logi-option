@@ -153,7 +153,7 @@ final class AppState {
         launchAtLogin = status == .enabled
         launchAtLoginNeedsApproval = status == .requiresApproval
         if launchAtLoginNeedsApproval {
-            launchAtLoginMessage = "Cần bật FKeys trong Cài đặt hệ thống > Chung > Mục đăng nhập."
+            launchAtLoginMessage = "Cần bật MXKey Mini trong Cài đặt hệ thống > Chung > Mục đăng nhập."
         } else if launchAtLoginMessage?.hasPrefix("Cần bật") == true {
             launchAtLoginMessage = nil
         }

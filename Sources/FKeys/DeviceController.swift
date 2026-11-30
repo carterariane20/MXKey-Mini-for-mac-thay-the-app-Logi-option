@@ -49,11 +49,26 @@ final class DeviceController {
         wireSettings()
 
         if !ActionPerformer.hasAccessibility { ActionPerformer.requestAccessibility() }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        // Async form: a completion closure written here would be MainActor-isolated but run
+        // on a background queue, which traps in Swift 6.
+        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
         state.refreshPermissions()
 
         battery.start()
         device.start()
+    }
+
+    /// Gives every key back to the keyboard firmware so the top row keeps working after
+    /// FKeys quits (diverts otherwise last until the keyboard reconnects).
+    func shutdown() async {
+        performer.releaseAll()
+        guard device.isConnected else { return }
+        for cid in reprog.divertedCIDs.sorted() {
+            do { try await reprog.setDivert(cid: cid, on: false) } catch {
+                log.error("un-divert \(cid) failed: \(String(describing: error), privacy: .public)")
+            }
+        }
+        log.info("keys returned to the keyboard")
     }
 
     // MARK: Connection

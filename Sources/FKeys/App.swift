@@ -72,6 +72,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             controller.start()
             deviceController = controller
         }
+
+        // `kill` / logout send SIGTERM: quit through NSApp so the keys are given back.
+        signal(SIGTERM, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
+        source.setEventHandler {
+            NSApp.terminate(nil)
+        }
+        source.resume()
+        termSignalSource = source
+    }
+
+    private var termSignalSource: DispatchSourceSignal?
+
+    /// Set once the keys have been given back (or the 2 s limit passed); the next terminate proceeds.
+    private var readyToQuit = false
+    private var isQuitting = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !readyToQuit, let controller = deviceController else { return .terminateNow }
+        // Not .terminateLater: AppKit then runs the loop in a modal mode where the HID replies
+        // needed to give the keys back are not delivered. Cancel, restore, then quit again.
+        guard !isQuitting else { return .terminateCancel }
+        isQuitting = true
+        Task { @MainActor in
+            await controller.shutdown()
+            self.finishQuit()
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            self.finishQuit()
+        }
+        return .terminateCancel
+    }
+
+    private func finishQuit() {
+        guard !readyToQuit else { return }
+        readyToQuit = true
+        NSApp.terminate(nil)
     }
 
     /// Keeps `capsLockHUD.isEnabled` in step with the Settings toggle.

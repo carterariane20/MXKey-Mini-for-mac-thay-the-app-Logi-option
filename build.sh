@@ -1,17 +1,17 @@
 #!/bin/zsh
-# Builds FKeys and installs it to /Applications/FKeys.app.
+# Builds the app and installs it to "/Applications/MXKey Mini.app".
 # Usage: ./build.sh [--debug] [--open]
 set -euo pipefail
 here=${0:A:h}
-name="FKeys"
-scratch="$HOME/Library/Developer/$name/build"
+name="MXKeyMini"
+scratch="$HOME/Library/Developer/FKeys/build"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
 
 # A stable signing identity keeps Input Monitoring / Accessibility grants across rebuilds.
 identity="${SIGN_IDENTITY:-}"
 if [[ -z "$identity" ]]; then
-  identity=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -o '"FKeys Local Signing"' | tr -d '"' || true)
+  identity=$(security find-identity -v -p codesigning 2>/dev/null | grep -m1 -o '"MXKey Mini Local Signing"' | tr -d '"' || true)
 fi
 [[ -n "$identity" ]] || identity=-
 
@@ -25,13 +25,13 @@ if [[ -n "$stale" ]]; then
   exit 1
 fi
 
-app="/Applications/$name.app"
+app="/Applications/MXKey Mini.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/$name"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 xattr -cr "$app"
-codesign --force --sign "$identity" --identifier com.huytam.fkeys "$app" 2>&1 | grep -v "replacing existing signature" || true
+codesign --force --sign "$identity" --identifier com.huytam.mxkeymini "$app" 2>&1 | grep -v "replacing existing signature" || true
 echo "installed $app (signed: ${identity})"
 
 if [[ " $* " == *" --open "* ]]; then

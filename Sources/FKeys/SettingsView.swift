@@ -460,7 +460,7 @@ private struct GeneralSettings: View {
             }
 
             Section {
-                LabeledContent("FKeys", value: "Phiên bản \(Self.version)")
+                LabeledContent("MXKey Mini", value: "Phiên bản \(Self.version)")
             } header: {
                 Text("Giới thiệu")
             } footer: {

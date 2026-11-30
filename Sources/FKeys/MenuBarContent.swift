@@ -80,7 +80,7 @@ struct MenuBarLabel: View {
             return true
         }
         image.isTemplate = true
-        image.accessibilityDescription = "FKeys"
+        image.accessibilityDescription = "MXKey Mini"
         return image
     }
 }
@@ -115,7 +115,7 @@ struct MenuBarContent: View {
             openSettings()
         }
         .keyboardShortcut(",")
-        Button("Thoát FKeys") { NSApp.terminate(nil) }
+        Button("Thoát MXKey Mini") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }
@@ -136,7 +136,7 @@ struct MenuPreview: View {
             row("Fn Lock", check: state.fnLock == true, dim: !state.isConnected)
             divider
             row("Cài đặt…", shortcut: "⌘,")
-            row("Thoát FKeys", shortcut: "⌘Q")
+            row("Thoát MXKey Mini", shortcut: "⌘Q")
         }
         .padding(6)
         .frame(width: 250)
