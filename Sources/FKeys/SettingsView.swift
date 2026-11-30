@@ -1,5 +1,6 @@
 import AppKit
 import FKeysKit
+import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -23,6 +24,20 @@ enum SettingsTab: String, CaseIterable, Identifiable {
         case .battery: "battery.75"
         case .general: "gearshape"
         }
+    }
+}
+
+/// Grouped-form footer: leading, secondary, like a native Settings pane.
+private struct SettingsFooter: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text)
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -102,7 +117,7 @@ private struct KeysSettings: View {
             } header: {
                 Text(keyTitle(key))
             } footer: {
-                Text("Mặc định: \(key.defaultAction.displayName)")
+                SettingsFooter("Mặc định: \(key.defaultAction.displayName)")
             }
 
             Section {
@@ -111,7 +126,7 @@ private struct KeysSettings: View {
                     set: { state.setFnLock($0) }))
                     .disabled(!state.isConnected || state.fnLock == nil)
             } footer: {
-                Text("Gửi F1–F12 không cần giữ Fn; chức năng in trên phím chuyển sang Fn + phím.")
+                SettingsFooter("Gửi F1–F12 không cần giữ Fn; chức năng in trên phím chuyển sang Fn + phím.")
             }
 
             Section {
@@ -266,6 +281,10 @@ private struct ShortcutRecorder: View {
     var body: some View {
         Button(title) { isRecording ? stop() : start() }
             .help("Bấm rồi nhấn tổ hợp phím mới. Esc để hủy.")
+            .onAppear { if isRecording { start() } }
+            .onChange(of: isRecording) { _, recording in
+                if recording { start() } else { removeMonitor() }
+            }
             .onDisappear(perform: stop)
     }
 
@@ -279,6 +298,7 @@ private struct ShortcutRecorder: View {
     }
 
     private func start() {
+        guard monitor == nil else { return }
         isRecording = true
         monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Esc
@@ -293,10 +313,14 @@ private struct ShortcutRecorder: View {
         }
     }
 
-    private func stop() {
-        isRecording = false
+    private func removeMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+    }
+
+    private func stop() {
+        isRecording = false
+        removeMonitor()
     }
 }
 
@@ -322,7 +346,7 @@ private struct BacklightSettings: View {
                 Toggle("Bật đèn nền", isOn: Binding(
                     get: { state.backlightEnabled }, set: { state.setBacklightEnabled($0) }))
             } footer: {
-                Text("Lưu trong bàn phím, áp dụng cho mọi máy.")
+                SettingsFooter("Lưu trong bàn phím, áp dụng cho mọi máy.")
             }
             .disabled(!state.isConnected)
 
@@ -351,7 +375,7 @@ private struct BacklightSettings: View {
                 }
                 .disabled(!state.backlightEnabled)
             } footer: {
-                Text("Bàn phím không có cảm biến ánh sáng nên không tự chỉnh độ sáng.")
+                SettingsFooter("Bàn phím không có cảm biến ánh sáng nên không tự chỉnh độ sáng.")
             }
             .disabled(!state.isConnected)
 
@@ -359,7 +383,7 @@ private struct BacklightSettings: View {
                 Toggle("Tiết kiệm pin", isOn: Binding(
                     get: { state.backlightPowerSave }, set: { state.setBacklightPowerSave($0) }))
             } footer: {
-                Text("Tắt đèn khi pin dưới \(state.lowBatteryThreshold)%")
+                SettingsFooter("Tắt đèn khi pin dưới \(state.lowBatteryThreshold)%")
             }
             .disabled(!state.isConnected)
         }
@@ -413,7 +437,16 @@ private struct GeneralSettings: View {
         Form {
             Section {
                 Toggle("Mở khi đăng nhập", isOn: Binding(
-                    get: { state.launchAtLogin }, set: { state.setLaunchAtLogin($0) }))
+                    get: { state.launchAtLogin || state.launchAtLoginNeedsApproval },
+                    set: { state.setLaunchAtLogin($0) }))
+                if let message = state.launchAtLoginMessage {
+                    HStack {
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Mở Mục đăng nhập") { SMAppService.openSystemSettingsLoginItems() }
+                    }
+                }
                 Toggle("Hiện thông báo Caps Lock", isOn: $state.capsLockHUDEnabled)
             }
 
@@ -431,7 +464,7 @@ private struct GeneralSettings: View {
             } header: {
                 Text("Giới thiệu")
             } footer: {
-                Text("Thay thế Logi Options+ cho bàn phím MX Keys Mini.")
+                SettingsFooter("Thay thế Logi Options+ cho bàn phím MX Keys Mini.")
             }
         }
         .onAppear { state.refreshPermissions(); state.refreshLaunchAtLogin() }

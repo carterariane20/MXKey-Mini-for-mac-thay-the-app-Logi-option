@@ -51,6 +51,9 @@ final class AppState {
         didSet { defaults.set(capsLockHUDEnabled, forKey: Keys.capsHUD) }
     }
     private(set) var launchAtLogin = false
+    /// Set when login-item registration failed or needs approval in System Settings.
+    private(set) var launchAtLoginMessage: String?
+    private(set) var launchAtLoginNeedsApproval = false
     var hasAccessibility = false
     var hasInputMonitoring = false
 
@@ -135,16 +138,25 @@ final class AppState {
     // MARK: System state
 
     func setLaunchAtLogin(_ on: Bool) {
+        launchAtLoginMessage = nil
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
             log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
+            launchAtLoginMessage = "Không thể đổi mục mở khi đăng nhập: \(error.localizedDescription)"
         }
         refreshLaunchAtLogin()
     }
 
     func refreshLaunchAtLogin() {
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled
+        launchAtLoginNeedsApproval = status == .requiresApproval
+        if launchAtLoginNeedsApproval {
+            launchAtLoginMessage = "Cần bật FKeys trong Cài đặt hệ thống > Chung > Mục đăng nhập."
+        } else if launchAtLoginMessage?.hasPrefix("Cần bật") == true {
+            launchAtLoginMessage = nil
+        }
     }
 
     func refreshPermissions() {

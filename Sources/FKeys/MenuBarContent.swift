@@ -34,17 +34,54 @@ extension AppState {
     var canLowerBacklight: Bool { isConnected && backlightEnabled && backlightLevel > 0 }
 }
 
+extension Notification.Name {
+    static let fkeysOpenSettings = Notification.Name("com.huytam.fkeys.openSettings")
+}
+
+/// MenuBarExtra labels render one image plus text reliably, so keyboard + battery
+/// are drawn into a single template image.
 struct MenuBarLabel: View {
     @Environment(AppState.self) private var state
+    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 3) {
-            Image(systemName: "keyboard")
-            if state.showBatteryPercentInMenuBar, state.isConnected, let percent = state.batteryPercent {
-                Image(systemName: state.batterySymbol)
+            Image(nsImage: Self.composedIcon(battery: showsBattery ? state.batterySymbol : nil))
+            if showsBattery, let percent = state.batteryPercent {
                 Text("\(percent)%")
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .fkeysOpenSettings)) { _ in
+            NSApp.activate()
+            openSettings()
+        }
+    }
+
+    private var showsBattery: Bool {
+        state.showBatteryPercentInMenuBar && state.isConnected && state.batteryPercent != nil
+    }
+
+    static func composedIcon(battery: String?) -> NSImage {
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .regular)
+        func symbol(_ name: String) -> NSImage? {
+            NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config)
+        }
+        let parts = ["keyboard", battery].compactMap { $0 }.compactMap(symbol)
+        let gap: CGFloat = 4
+        let width = parts.reduce(0) { $0 + $1.size.width } + gap * CGFloat(max(parts.count - 1, 0))
+        let height = parts.map(\.size.height).max() ?? 16
+        let image = NSImage(size: NSSize(width: width, height: height), flipped: false) { _ in
+            var x: CGFloat = 0
+            for part in parts {
+                part.draw(in: NSRect(x: x, y: (height - part.size.height) / 2,
+                                     width: part.size.width, height: part.size.height))
+                x += part.size.width + gap
+            }
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "FKeys"
+        return image
     }
 }
 

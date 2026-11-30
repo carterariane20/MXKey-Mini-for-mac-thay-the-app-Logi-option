@@ -57,8 +57,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CapsLockHUD.demoIfRequested()
 
         if environment["FKEYS_OPEN_SETTINGS"] == "1" {
-            NSApp.activate()
-            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
+            // MenuBarLabel owns `openSettings` and listens for this.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                NotificationCenter.default.post(name: .fkeysOpenSettings, object: nil)
+            }
         }
 
         // MARK: Device wiring (main session)
