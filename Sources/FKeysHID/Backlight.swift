@@ -72,7 +72,7 @@ public final class Backlight {
         let target = UInt8(min(max(restoreLevel ?? previous.flatMap { $0 > 0 ? $0 : nil } ?? 1, 0), levelCount - 1))
         let written = try await modify { config in
             config.isEnabled = on
-            if on, config.level == 0 { config.level = target }
+            if on, restoreLevel != nil || config.level == 0 { config.level = target }
         }
         level = Int(written.level)
     }

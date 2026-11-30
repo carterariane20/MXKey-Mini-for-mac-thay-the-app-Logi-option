@@ -40,7 +40,8 @@ public struct LowBatteryPolicy: Sendable {
         if let saved = savedBacklightLevel, status.isCharging || status.percent >= restorePercent {
             savedBacklightLevel = nil
             effects.append(.restoreBacklight(level: saved))
-        } else if isLow, savedBacklightLevel == nil {
+        } else if isLow, savedBacklightLevel == nil, backlightLevel > 0 {
+            // Backlight already off (by the user): nothing to save, nothing to restore later.
             savedBacklightLevel = backlightLevel
             effects.append(.backlightOff(savedLevel: backlightLevel))
         }

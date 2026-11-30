@@ -53,3 +53,11 @@ private func battery(_ percent: Int, charging: Bool = false) -> BatteryStatus {
     #expect(policy.update(battery(15), backlightLevel: 0) == [])
     #expect(!policy.hasNotified && policy.savedBacklightLevel == 1)
 }
+
+@Test func backlightAlreadyOffIsLeftAlone() {
+    var policy = LowBatteryPolicy(threshold: 20)
+    #expect(policy.update(battery(15), backlightLevel: 0) == [.notifyLow(percent: 15)])
+    #expect(policy.savedBacklightLevel == nil)
+    // Charging later must not switch on a backlight the user had turned off.
+    #expect(policy.update(battery(16, charging: true), backlightLevel: 0) == [])
+}
