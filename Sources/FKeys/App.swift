@@ -32,6 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let state = AppState()
     let capsLockHUD = CapsLockHUD()
     let levelHUD = LevelHUD()
+    private var deviceController: DeviceController?
 
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
 
@@ -65,9 +66,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         // MARK: Device wiring (main session)
-        // Connect the device layer here: write the plain properties of `state`
-        // (isConnected, batteryPercent, backlightLevel, ...), assign the `state.onSet…`
-        // closures, and call `levelHUD.show(level:)` when the backlight level changes.
+        // Sample mode shows fake data only; never touch the real keyboard there.
+        if environment["FKEYS_SAMPLE"] != "1" {
+            let controller = DeviceController(state: state, levelHUD: levelHUD)
+            controller.start()
+            deviceController = controller
+        }
     }
 
     /// Keeps `capsLockHUD.isEnabled` in step with the Settings toggle.
