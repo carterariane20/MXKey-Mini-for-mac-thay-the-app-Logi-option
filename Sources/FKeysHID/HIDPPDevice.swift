@@ -1,2 +1,278 @@
-// Implemented by task A (HID++ spike).
+// HID++ 2.0 over IOKit HID for the MX Keys Mini (BLE vendor collection 0xFF43/0x0202).
+import Foundation
+import IOKit.hid
+import os
 import FKeysKit
+
+public enum HIDPPDeviceError: Error, CustomStringConvertible {
+    case notConnected
+    case timeout(featureIndex: UInt8, function: UInt8)
+    case featureNotSupported(UInt16)
+    case device(HIDPPErrorCode, featureIndex: UInt8, function: UInt8)
+    case io(IOReturn, String)
+    case badResponse(String)
+
+    public var description: String {
+        switch self {
+        case .notConnected: "keyboard not connected"
+        case let .timeout(index, function): "timeout (feature index \(index), fn \(function))"
+        case let .featureNotSupported(id): "feature 0x\(hex4(id)) not supported"
+        case let .device(code, index, function): "device error \(code) (feature index \(index), fn \(function))"
+        case let .io(code, what): "\(what) failed: \(ioReturnString(code))"
+        case let .badResponse(what): "bad response: \(what)"
+        }
+    }
+}
+
+/// "0xE00002E2 kIOReturnNotPermitted" style text for an IOReturn.
+public func ioReturnString(_ code: IOReturn) -> String {
+    let names: [IOReturn: String] = [
+        kIOReturnSuccess: "kIOReturnSuccess", kIOReturnError: "kIOReturnError",
+        kIOReturnNotPermitted: "kIOReturnNotPermitted", kIOReturnNotPrivileged: "kIOReturnNotPrivileged",
+        kIOReturnExclusiveAccess: "kIOReturnExclusiveAccess", kIOReturnNotOpen: "kIOReturnNotOpen",
+        kIOReturnNoDevice: "kIOReturnNoDevice", kIOReturnTimeout: "kIOReturnTimeout",
+        kIOReturnBadArgument: "kIOReturnBadArgument", kIOReturnUnsupported: "kIOReturnUnsupported",
+        kIOReturnNotResponding: "kIOReturnNotResponding", kIOReturnAborted: "kIOReturnAborted",
+    ]
+    let hex = String(UInt32(bitPattern: code), radix: 16, uppercase: true)
+    return "0x\(hex) \(names[code] ?? "")".trimmingCharacters(in: .whitespaces)
+}
+
+/// One HID++ channel to the keyboard. Survives disconnects: IOHIDManager re-matches the device
+/// when it comes back, and `onConnect` fires again. Call `start()` once; IOKit callbacks run on
+/// the main run loop.
+@MainActor
+public final class HIDPPDevice {
+    public var onConnect: (() -> Void)?
+    public var onDisconnect: (() -> Void)?
+    /// Last IOHIDDeviceOpen result that was not success (e.g. kIOReturnNotPermitted without Input Monitoring).
+    public private(set) var lastOpenError: IOReturn?
+    public private(set) var isConnected = false
+    public let softwareID: UInt8
+    /// Per attempt. BLE sometimes drops a reply (seen ~once per 100 requests), so requests are retried.
+    public var requestTimeout: Duration = .milliseconds(700)
+    public var requestAttempts = 4
+
+    private let log = Logger(subsystem: "com.huytam.fkeys", category: "hidpp")
+    private let manager: IOHIDManager
+    private var device: IOHIDDevice?
+    private let reportBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+    private var featureIndexes: [UInt16: UInt8] = [:]
+    private var notificationHandlers: [(HIDPPMessage) -> Void] = []
+    private var connectionHandlers: [(Bool) -> Void] = []
+    private var started = false
+
+    private struct Pending {
+        var token: Int
+        var featureIndex: UInt8
+        var function: UInt8
+        var continuation: CheckedContinuation<[UInt8], any Error>
+        var timeoutTask: Task<Void, Never>
+    }
+    private var pending: Pending?
+    private var nextToken = 0
+    private var busy = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    public init(vendorID: Int = MXKeysMini.vendorID, productID: Int = MXKeysMini.productID,
+                softwareID: UInt8 = HIDPP.defaultSoftwareID) {
+        self.softwareID = softwareID
+        manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
+        let matching: [String: Int] = [
+            kIOHIDVendorIDKey: vendorID,
+            kIOHIDProductIDKey: productID,
+            kIOHIDDeviceUsagePageKey: HIDPP.usagePage,
+            kIOHIDDeviceUsageKey: HIDPP.usage,
+        ]
+        IOHIDManagerSetDeviceMatching(manager, matching as CFDictionary)
+    }
+
+    /// Starts watching for the keyboard. Matching runs once the main run loop spins.
+    public func start() {
+        guard !started else { return }
+        started = true
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, { context, _, _, device in
+            guard let context else { return }
+            let me = Unmanaged<HIDPPDevice>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { me.matched(device) }
+        }, context)
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, { context, _, _, device in
+            guard let context else { return }
+            let me = Unmanaged<HIDPPDevice>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { me.removed(device) }
+        }, context)
+        IOHIDManagerScheduleWithRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        // Opening the manager would open every matched device; devices are opened one by one instead.
+    }
+
+    /// Stops watching and closes the device. Required before releasing this object.
+    public func stop() {
+        guard started else { return }
+        started = false
+        if let device { close(device) }
+        IOHIDManagerUnscheduleFromRunLoop(manager, CFRunLoopGetMain(), CFRunLoopMode.defaultMode.rawValue)
+        IOHIDManagerRegisterDeviceMatchingCallback(manager, nil, nil)
+        IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
+    }
+
+    /// Called with true after connect (after `onConnect`) and false after disconnect, e.g. to re-divert keys.
+    public func addConnectionHandler(_ handler: @escaping (Bool) -> Void) {
+        connectionHandlers.append(handler)
+    }
+
+    /// Input Monitoring (kIOHIDRequestTypeListenEvent) state, to explain an IOHIDDeviceOpen failure.
+    public static func inputMonitoringAccess() -> String {
+        switch IOHIDCheckAccess(kIOHIDRequestTypeListenEvent) {
+        case kIOHIDAccessTypeGranted: "granted"
+        case kIOHIDAccessTypeDenied: "denied"
+        default: "unknown (not asked yet)"
+        }
+    }
+
+    /// Receives every unsolicited report (software ID 0), e.g. diverted key events.
+    public func addNotificationHandler(_ handler: @escaping (HIDPPMessage) -> Void) {
+        notificationHandlers.append(handler)
+    }
+
+    // MARK: Requests
+
+    /// Sends `function` of `feature` (looked up and cached) and returns the response params.
+    public func request(feature: UInt16, function: UInt8, params: [UInt8] = []) async throws -> [UInt8] {
+        let index = try await featureIndex(of: feature)
+        return try await request(featureIndex: index, function: function, params: params)
+    }
+
+    /// Feature index from the root feature, cached until the next disconnect.
+    public func featureIndex(of feature: UInt16) async throws -> UInt8 {
+        if feature == HIDPPFeature.root { return 0 }
+        if let index = featureIndexes[feature] { return index }
+        let response = try await request(featureIndex: 0, function: 0, params: FeatureLookup.request(feature: feature))
+        guard let lookup = FeatureLookup(params: response) else { throw HIDPPDeviceError.badResponse("getFeature") }
+        guard lookup.index != 0 else { throw HIDPPDeviceError.featureNotSupported(feature) }
+        featureIndexes[feature] = lookup.index
+        return lookup.index
+    }
+
+    /// Cached feature index without asking the device.
+    public func cachedFeatureIndex(of feature: UInt16) -> UInt8? { featureIndexes[feature] }
+
+    /// Raw request by feature index. Requests are sent one at a time; timeouts are retried.
+    public func request(featureIndex: UInt8, function: UInt8, params: [UInt8] = []) async throws -> [UInt8] {
+        await acquire()
+        defer { release() }
+        var attempt = 1
+        while true {
+            do {
+                return try await send(featureIndex: featureIndex, function: function, params: params)
+            } catch HIDPPDeviceError.timeout where attempt < requestAttempts {
+                log.info("timeout feature index \(featureIndex) fn \(function), retry \(attempt)")
+                attempt += 1
+                try await Task.sleep(for: .milliseconds(120))
+            }
+        }
+    }
+
+    private func send(featureIndex: UInt8, function: UInt8, params: [UInt8]) async throws -> [UInt8] {
+        guard let device else { throw HIDPPDeviceError.notConnected }
+        let message = HIDPPMessage(featureIndex: featureIndex, function: function, softwareID: softwareID, params: params)
+        let bytes = message.encoded()
+        return try await withCheckedThrowingContinuation { continuation in
+            nextToken += 1
+            let token = nextToken
+            let timeout = requestTimeout
+            let timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                self?.finish(token: token, .failure(HIDPPDeviceError.timeout(featureIndex: featureIndex, function: function)))
+            }
+            pending = Pending(token: token, featureIndex: featureIndex, function: function,
+                              continuation: continuation, timeoutTask: timeoutTask)
+            let result = bytes.withUnsafeBufferPointer { buffer in
+                IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(bytes[0]), buffer.baseAddress!, buffer.count)
+            }
+            if result != kIOReturnSuccess {
+                finish(token: token, .failure(HIDPPDeviceError.io(result, "IOHIDDeviceSetReport")))
+            }
+        }
+    }
+
+    private func finish(token: Int, _ result: Result<[UInt8], any Error>) {
+        guard let pending, pending.token == token else { return }
+        self.pending = nil
+        pending.timeoutTask.cancel()
+        pending.continuation.resume(with: result)
+    }
+
+    private func acquire() async {
+        if !busy { busy = true; return }
+        await withCheckedContinuation { waiters.append($0) }
+    }
+
+    private func release() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
+    }
+
+    // MARK: IOKit
+
+    private func matched(_ device: IOHIDDevice) {
+        guard self.device == nil else { return }
+        let result = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
+        guard result == kIOReturnSuccess else {
+            lastOpenError = result
+            log.error("IOHIDDeviceOpen failed: \(ioReturnString(result), privacy: .public), Input Monitoring \(Self.inputMonitoringAccess(), privacy: .public)")
+            return
+        }
+        lastOpenError = nil
+        self.device = device
+        featureIndexes = [:]
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        IOHIDDeviceRegisterInputReportCallback(device, reportBuffer, 64, { context, result, _, _, _, report, length in
+            guard let context, result == kIOReturnSuccess else { return }
+            let bytes = Array(UnsafeBufferPointer(start: report, count: length))
+            let me = Unmanaged<HIDPPDevice>.fromOpaque(context).takeUnretainedValue()
+            MainActor.assumeIsolated { me.received(bytes) }
+        }, context)
+        log.info("HID++ device connected")
+        // A freshly (re)connected keyboard needs a moment before it answers.
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard let self, let current = self.device, CFEqual(current, device) else { return }
+            self.isConnected = true
+            self.onConnect?()
+            for handler in self.connectionHandlers { handler(true) }
+        }
+    }
+
+    private func removed(_ device: IOHIDDevice) {
+        guard let current = self.device, CFEqual(current, device) else { return }
+        close(current)
+        log.info("HID++ device disconnected")
+        onDisconnect?()
+        for handler in connectionHandlers { handler(false) }
+    }
+
+    private func close(_ device: IOHIDDevice) {
+        IOHIDDeviceRegisterInputReportCallback(device, reportBuffer, 64, nil, nil)
+        IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
+        self.device = nil
+        isConnected = false
+        featureIndexes = [:]
+        if let pending { finish(token: pending.token, .failure(HIDPPDeviceError.notConnected)) }
+    }
+
+    private func received(_ bytes: [UInt8]) {
+        guard let message = HIDPPMessage(bytes: bytes) else { return }
+        if let pending, message.answers(featureIndex: pending.featureIndex, function: pending.function, softwareID: softwareID) {
+            if let error = message.error {
+                finish(token: pending.token, .failure(HIDPPDeviceError.device(error.code, featureIndex: error.featureIndex, function: error.function)))
+            } else {
+                finish(token: pending.token, .success(message.params))
+            }
+            return
+        }
+        if message.isNotification {
+            for handler in notificationHandlers { handler(message) }
+        }
+    }
+}

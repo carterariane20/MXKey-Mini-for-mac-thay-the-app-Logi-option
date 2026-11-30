@@ -1,0 +1,43 @@
+cid 226: divert on (flags 0x00 -> 0x01)
+cid 227: divert on (flags 0x00 -> 0x01)
+cid 259: divert on (flags 0x00 -> 0x01)
+cid 264: divert on (flags 0x00 -> 0x01)
+cid 266: divert on (flags 0x00 -> 0x01)
+cid 284: divert on (flags 0x00 -> 0x01)
+cid 229: divert on (flags 0x00 -> 0x01)
+cid 231: divert on (flags 0x00 -> 0x01)
+cid 232: divert on (flags 0x00 -> 0x01)
+cid 233: divert on (flags 0x00 -> 0x01)
+listening 45.0s, press diverted keys (Ctrl-C to stop)
+[ 34.403s] DOWN 226 F4
+[ 34.553s] UP   226 F4
+[ 34.898s] DOWN 227 F5
+[ 35.033s] UP   227 F5
+[ 35.752s] DOWN 259 F6
+[ 35.903s] UP   259 F6
+[ 36.368s] DOWN 264 F7
+[ 36.533s] UP   264 F7
+[ 36.968s] DOWN 266 F8
+[ 37.133s] UP   266 F8
+[ 37.508s] DOWN 284 F9
+[ 37.673s] UP   284 F9
+[ 38.121s] DOWN 229 F10
+[ 38.273s] UP   229 F10
+[ 38.678s] DOWN 231 F11
+[ 38.858s] UP   231 F11
+[ 39.323s] DOWN 232 F12
+[ 39.458s] UP   232 F12
+[ 39.863s] DOWN 233 
+[ 40.028s] UP   233 
+[ 40.658s] DOWN 232 F12
+[ 44.303s] UP   232 F12
+cid 226: divert off, reporting flags 0x00 diverted=false remap 0
+cid 227: divert off, reporting flags 0x00 diverted=false remap 0
+cid 259: divert off, reporting flags 0x00 diverted=false remap 0
+cid 264: divert off, reporting flags 0x00 diverted=false remap 0
+cid 266: divert off, reporting flags 0x00 diverted=false remap 0
+cid 284: divert off, reporting flags 0x00 diverted=false remap 0
+cid 229: divert off, reporting flags 0x00 diverted=false remap 0
+cid 231: divert off, reporting flags 0x00 diverted=false remap 0
+cid 232: divert off, reporting flags 0x00 diverted=false remap 0
+cid 233: divert off, reporting flags 0x00 diverted=false remap 0
