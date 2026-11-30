@@ -30,7 +30,9 @@ public struct KeyMap: Codable, Equatable, Sendable {
 
     /// Design switch: true leaves every key whose action equals its firmware function
     /// undiverted (the keyboard handles it); false does that only for F6 dictation.
-    public static let leavesFirmwareNativeKeysUndiverted = false
+    /// Confirmed on the keyboard: undiverted F4/F5 change the backlight natively (the keyboard
+    /// keeps its own level and sends a 0x1982 event), F10-F12/vol+ reach macOS as media keys.
+    public static let leavesFirmwareNativeKeysUndiverted = true
 
     /// Whether the keyboard must be told to divert this key to FKeys.
     public func shouldDivert(cid: UInt16, leavingNativeKeys: Bool = KeyMap.leavesFirmwareNativeKeysUndiverted) -> Bool {

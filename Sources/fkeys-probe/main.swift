@@ -167,7 +167,7 @@ func describe(_ info: ControlInfo) -> String {
             failures += 1
             print("  write failed: \(error)")
         }
-        try await device.writeBacklightConfig(original)
+        try await backlight.modify { $0 = original }
         try await Task.sleep(for: .milliseconds(200))
         let restored = try await device.request(feature: HIDPPFeature.backlight2, function: 0)
         let equal = restored == originalRaw

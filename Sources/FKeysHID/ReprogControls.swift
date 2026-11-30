@@ -6,28 +6,20 @@ import os
 public final class ReprogControls {
     /// Called for every diverted key edge: (cid, isDown).
     public var onKey: ((UInt16, Bool) -> Void)?
-    /// CIDs this object diverted and has not un-diverted; re-applied automatically after a reconnect.
+    /// CIDs this object diverted and has not un-diverted.
     public private(set) var divertedCIDs: Set<UInt16> = []
 
     private let device: HIDPPDevice
     private var tracker = DivertedKeyTracker()
     private let log = Logger(subsystem: "com.huytam.fkeys", category: "reprog")
 
+    /// Diverts are not re-applied here: the owner (the app's DeviceController) is the only
+    /// writer and sets its desired state on connect. `reapplyDiverts()` stays for callers without one.
     public init(device: HIDPPDevice) {
         self.device = device
         device.addNotificationHandler { [weak self] message in self?.handle(message) }
-        // Temporary diverts are lost on reconnect, wake and host switch: re-apply them.
         device.addConnectionHandler { [weak self] connected in
-            guard let self else { return }
-            if connected {
-                Task { @MainActor in
-                    do { try await self.reapplyDiverts() } catch {
-                        self.log.error("re-divert failed: \(String(describing: error), privacy: .public)")
-                    }
-                }
-            } else {
-                self.releaseAll()
-            }
+            if !connected { self?.releaseAll() }
         }
     }
 
@@ -71,7 +63,7 @@ public final class ReprogControls {
         if on { divertedCIDs.insert(cid) } else { divertedCIDs.remove(cid) }
     }
 
-    /// Diverts again every CID diverted before a disconnect (done automatically on connect).
+    /// Diverts again every CID diverted before (not called automatically).
     /// A CID that fails is retried once after 300 ms; the others are diverted regardless.
     /// Throws the last error if any CID still failed.
     public func reapplyDiverts() async throws {

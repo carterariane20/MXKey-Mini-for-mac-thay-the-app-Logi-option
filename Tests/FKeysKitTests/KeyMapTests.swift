@@ -53,14 +53,17 @@ private func freshDefaults() -> UserDefaults {
 
 @Test func shouldDivertRules() {
     var map = KeyMap.defaults
-    #expect(map.shouldDivert(cid: 259) == false)
-    #expect(map.shouldDivert(cid: 226) == true)
+    #expect(map.shouldDivert(cid: 259, leavingNativeKeys: false) == false)
+    #expect(map.shouldDivert(cid: 226, leavingNativeKeys: false) == true)
+    #expect(map.shouldDivert(cid: 226) == false)  // passthrough: F4 dims natively
     map.set(.firmwareDefault, for: 226)
-    #expect(map.shouldDivert(cid: 226) == false)
+    #expect(map.shouldDivert(cid: 226, leavingNativeKeys: false) == false)
     map.set(.dictation, for: 264)
     #expect(map.shouldDivert(cid: 264) == true)
     map.set(.mute, for: 259)
     #expect(map.shouldDivert(cid: 259) == true)
+    map.set(.backlightUp, for: 264)
+    #expect(map.shouldDivert(cid: 264) == true)  // host-side stepping for a non-native key
 }
 
 @Test func holdRepeaterTiming() {
@@ -102,10 +105,12 @@ private func freshDefaults() -> UserDefaults {
     for key in MXKeysMini.keys { #expect(KeyAction.builtInChoices.contains(key.defaultAction)) }
 }
 
-@Test func defaultDivertSetIsTenKeysWithoutF6() {
-    let set = KeyMap.defaults.divertedCIDs()
-    #expect(set.count == 10)
-    #expect(!set.contains(f6DictationCID))
+@Test func defaultDivertSets() {
+    // Passthrough (the shipped switch): only F7, F8, F9 and moon need FKeys.
+    #expect(KeyMap.defaults.divertedCIDs() == [264, 266, 284, 285])
+    // Without passthrough: every key but F6.
+    let all = KeyMap.defaults.divertedCIDs(leavingNativeKeys: false)
+    #expect(all.count == 10 && !all.contains(f6DictationCID))
 }
 
 @Test func firmwareNativeSwitchLeavesOnlyMatchingKeys() {
@@ -123,7 +128,7 @@ private func freshDefaults() -> UserDefaults {
 }
 
 @Test func divertChangesDiffOnlyChangedKeys() {
-    let all = KeyMap.defaults.divertedCIDs()
+    let all = KeyMap.defaults.divertedCIDs(leavingNativeKeys: false)
     // Unknown device state: every key is written, in table order.
     let full = divertChanges(applied: [:], desired: all)
     #expect(full.count == MXKeysMini.keys.count)
@@ -136,7 +141,12 @@ private func freshDefaults() -> UserDefaults {
     // One key set to firmware default: only that key is written.
     var map = KeyMap.defaults
     map.set(.firmwareDefault, for: 227)
-    #expect(divertChanges(applied: applied, desired: map.divertedCIDs()) == [DivertChange(cid: 227, divert: false)])
+    #expect(divertChanges(applied: applied, desired: map.divertedCIDs(leavingNativeKeys: false))
+            == [DivertChange(cid: 227, divert: false)])
+    // Passthrough from the same device state: the seven native keys are un-diverted.
+    let native = divertChanges(applied: applied, desired: KeyMap.defaults.divertedCIDs())
+    #expect(native.map(\.cid) == [226, 227, 229, 231, 232, 233])
+    #expect(native.allSatisfy { !$0.divert })
 }
 
 @Test func holdRepeaterStopsAfterMaxDuration() {

@@ -30,7 +30,23 @@ extension AppState {
         }
     }
 
-    var canRaiseBacklight: Bool { isConnected && backlightEnabled && backlightLevel < backlightLevelCount - 1 }
+    /// Raising from off switches the backlight on.
+    var canRaiseBacklight: Bool { isConnected && (!backlightEnabled || backlightLevel < backlightLevelCount - 1) }
+
+    func raiseBacklight() {
+        if backlightEnabled { setBacklightLevel(backlightLevel + 1) } else { setBacklightEnabled(true) }
+    }
+
+    static let logiOptionsWarning = "Logi Options+ đang chạy: phím có thể chạy 2 lần"
+
+    /// Problems shown at the top of the menu.
+    var menuWarnings: [String] {
+        var warnings: [String] = []
+        if let deviceProblem { warnings.append(deviceProblem) }
+        if logiOptionsRunning { warnings.append(Self.logiOptionsWarning) }
+        if !divertFailures.isEmpty { warnings.append("Có phím không gán được") }
+        return warnings
+    }
     var canLowerBacklight: Bool { isConnected && backlightEnabled && backlightLevel > 0 }
 }
 
@@ -92,11 +108,28 @@ struct MenuBarContent: View {
     var body: some View {
         Text(state.headerText)
         Text(state.batteryText)
+        ForEach(state.menuWarnings, id: \.self) { warning in
+            Text("⚠︎ " + warning)
+        }
+        if !state.hasAccessibility {
+            Button("Cần quyền Trợ năng…") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
+        if !state.hasInputMonitoring {
+            Button("Cần quyền Giám sát đầu vào…") {
+                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                    NSWorkspace.shared.open(url)
+                }
+            }
+        }
 
         Divider()
 
         Text(state.backlightText)
-        Button("Tăng đèn nền") { state.setBacklightLevel(state.backlightLevel + 1) }
+        Button("Tăng đèn nền") { state.raiseBacklight() }
             .disabled(!state.canRaiseBacklight)
         Button("Giảm đèn nền") { state.setBacklightLevel(state.backlightLevel - 1) }
             .disabled(!state.canLowerBacklight)

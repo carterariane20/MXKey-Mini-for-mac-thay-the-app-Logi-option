@@ -11,10 +11,13 @@ public enum HIDPPDeviceError: Error, CustomStringConvertible {
     case device(HIDPPErrorCode, featureIndex: UInt8, function: UInt8)
     case io(IOReturn, String)
     case badResponse(String)
+    /// Several requests in a row timed out; requests fail fast until the keyboard answers again.
+    case notResponding
 
     public var description: String {
         switch self {
         case .notConnected: "keyboard not connected"
+        case .notResponding: "keyboard not responding"
         case let .timeout(index, function): "timeout (feature index \(index), fn \(function))"
         case let .featureNotSupported(id): "feature 0x\(hex4(id)) not supported"
         case let .device(code, index, function): "device error \(code) (feature index \(index), fn \(function))"
@@ -45,9 +48,21 @@ public func ioReturnString(_ code: IOReturn) -> String {
 public final class HIDPPDevice {
     public var onConnect: (() -> Void)?
     public var onDisconnect: (() -> Void)?
-    /// Last IOHIDDeviceOpen result that was not success (e.g. kIOReturnNotPermitted without Input Monitoring).
-    public private(set) var lastOpenError: IOReturn?
+    /// Last IOHIDDeviceOpen result that was not success (e.g. kIOReturnNotPermitted without Input
+    /// Monitoring, kIOReturnExclusiveAccess when another app seized the device); nil after a successful open.
+    public private(set) var lastOpenError: IOReturn? {
+        didSet { if lastOpenError != oldValue { onOpenErrorChanged?(lastOpenError) } }
+    }
+    public var onOpenErrorChanged: ((IOReturn?) -> Void)?
     public private(set) var isConnected = false
+    /// False after `unresponsiveAfter` requests in a row timed out; back to true on any report
+    /// from the keyboard, a new match or `resetResponsiveness()`.
+    public private(set) var isResponsive = true {
+        didSet { if isResponsive != oldValue { onResponsivenessChanged?(isResponsive) } }
+    }
+    public var onResponsivenessChanged: ((Bool) -> Void)?
+    public var unresponsiveAfter = 3
+    private var consecutiveTimeouts = 0
     public let softwareID: UInt8
     /// Per attempt. BLE sometimes drops a reply (seen ~once per 100 requests), so requests are retried.
     public var requestTimeout: Duration = .milliseconds(700)
@@ -69,7 +84,7 @@ public final class HIDPPDevice {
         var function: UInt8
         var accept: (([UInt8]) -> Bool)?
         var continuation: CheckedContinuation<[UInt8], any Error>
-        var timeoutTask: Task<Void, Never>
+        var timeoutTask: Task<Void, Never>?
     }
     private var pending: Pending?
     private var nextToken = 0
@@ -146,10 +161,18 @@ public final class HIDPPDevice {
     public func request(feature: UInt16, function: UInt8, params: [UInt8] = [],
                         accept: (([UInt8]) -> Bool)? = nil) async throws -> [UInt8] {
         let index = try await featureIndex(of: feature)
-        return try await request(featureIndex: index, function: function, params: params, accept: accept)
+        do {
+            return try await request(featureIndex: index, function: function, params: params, accept: accept)
+        } catch HIDPPDeviceError.device(let code, _, _) where code == .invalidFeatureIndex {
+            // Cached index is stale (e.g. other firmware): look it up again once.
+            featureIndexes[feature] = nil
+            let fresh = try await featureIndex(of: feature)
+            return try await request(featureIndex: fresh, function: function, params: params, accept: accept)
+        }
     }
 
-    /// Feature index from the root feature, cached until the next disconnect.
+    /// Feature index from the root feature. Kept across reconnects (fixed per firmware) so
+    /// events are recognised from the first report; dropped on an invalidFeatureIndex error.
     public func featureIndex(of feature: UInt16) async throws -> UInt8 {
         if feature == HIDPPFeature.root { return 0 }
         if let index = featureIndexes[feature] { return index }
@@ -169,17 +192,25 @@ public final class HIDPPDevice {
     /// quiet for one timeout so such a late reply cannot be taken as the answer to the next request.
     public func request(featureIndex: UInt8, function: UInt8, params: [UInt8] = [],
                         accept: (([UInt8]) -> Bool)? = nil) async throws -> [UInt8] {
+        guard isResponsive else { throw HIDPPDeviceError.notResponding }
         await acquire()
         defer { release() }
+        guard isResponsive else { throw HIDPPDeviceError.notResponding }
         var attempt = 1
         while true {
             do {
                 let response = try await send(featureIndex: featureIndex, function: function, params: params, accept: accept)
+                consecutiveTimeouts = 0
                 if attempt > 1 { await drainLateReplies() }
                 return response
             } catch HIDPPDeviceError.timeout {
                 guard attempt < requestAttempts else {
                     await drainLateReplies()
+                    consecutiveTimeouts += 1
+                    if consecutiveTimeouts >= unresponsiveAfter, isResponsive {
+                        log.error("\(self.consecutiveTimeouts) requests in a row timed out: keyboard not responding")
+                        isResponsive = false
+                    }
                     throw HIDPPDeviceError.timeout(featureIndex: featureIndex, function: function)
                 }
                 log.info("timeout feature index \(featureIndex) fn \(function), retry \(attempt)")
@@ -187,6 +218,12 @@ public final class HIDPPDevice {
                 try await Task.sleep(for: .milliseconds(120))
             }
         }
+    }
+
+    /// Lets requests through again after `isResponsive` went false (e.g. on wake).
+    public func resetResponsiveness() {
+        consecutiveTimeouts = 0
+        isResponsive = true
     }
 
     /// With no request pending every reply is dropped, so waiting discards late replies.
@@ -202,19 +239,22 @@ public final class HIDPPDevice {
         return try await withCheckedThrowingContinuation { continuation in
             nextToken += 1
             let token = nextToken
-            let timeout = requestTimeout
-            let timeoutTask = Task { @MainActor [weak self] in
-                try? await Task.sleep(for: timeout)
-                guard !Task.isCancelled else { return }
-                self?.finish(token: token, .failure(HIDPPDeviceError.timeout(featureIndex: featureIndex, function: function)))
-            }
             pending = Pending(token: token, featureIndex: featureIndex, function: function, accept: accept,
-                              continuation: continuation, timeoutTask: timeoutTask)
+                              continuation: continuation, timeoutTask: nil)
+            // Synchronous; replies are delivered on this run loop, so none can arrive before it returns.
             let result = bytes.withUnsafeBufferPointer { buffer in
                 IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(bytes[0]), buffer.baseAddress!, buffer.count)
             }
-            if result != kIOReturnSuccess {
+            guard result == kIOReturnSuccess else {
                 finish(token: token, .failure(HIDPPDeviceError.io(result, "IOHIDDeviceSetReport")))
+                return
+            }
+            // The timeout starts once the report is out: a slow SetReport on a weak link is not a lost reply.
+            let timeout = requestTimeout
+            pending?.timeoutTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: timeout)
+                guard !Task.isCancelled else { return }
+                self?.finish(token: token, .failure(HIDPPDeviceError.timeout(featureIndex: featureIndex, function: function)))
             }
         }
     }
@@ -222,7 +262,7 @@ public final class HIDPPDevice {
     private func finish(token: Int, _ result: Result<[UInt8], any Error>) {
         guard let pending, pending.token == token else { return }
         self.pending = nil
-        pending.timeoutTask.cancel()
+        pending.timeoutTask?.cancel()
         pending.continuation.resume(with: result)
     }
 
@@ -237,6 +277,18 @@ public final class HIDPPDevice {
 
     // MARK: IOKit
 
+    /// When no device is open: tries every currently matching device (an earlier open may have
+    /// failed for lack of Input Monitoring or because another app had exclusive access, or a
+    /// new device ref matched before the old one was removed). Cheap; call on wake / app activation.
+    public func retryOpen() {
+        guard started, device == nil,
+              let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return }
+        for candidate in devices {
+            matched(candidate)
+            if device != nil { return }
+        }
+    }
+
     private func matched(_ device: IOHIDDevice) {
         guard self.device == nil else { return }
         let result = IOHIDDeviceOpen(device, IOOptionBits(kIOHIDOptionsTypeNone))
@@ -247,7 +299,7 @@ public final class HIDPPDevice {
         }
         lastOpenError = nil
         self.device = device
-        featureIndexes = [:]
+        resetResponsiveness()
         let buffer = ReportBuffer()
         reportBuffer = buffer
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -274,6 +326,8 @@ public final class HIDPPDevice {
         log.info("HID++ device disconnected")
         onDisconnect?()
         for handler in connectionHandlers { handler(false) }
+        // Another matching ref (e.g. the same keyboard re-matched first) may already be there.
+        retryOpen()
     }
 
     private func close(_ device: IOHIDDevice) {
@@ -284,12 +338,12 @@ public final class HIDPPDevice {
         reportBuffer = nil
         self.device = nil
         isConnected = false
-        featureIndexes = [:]
         if let pending { finish(token: pending.token, .failure(HIDPPDeviceError.notConnected)) }
     }
 
     private func received(_ bytes: [UInt8]) {
         guard let message = HIDPPMessage(bytes: bytes) else { return }
+        if !isResponsive { resetResponsiveness() }
         if let pending, message.answers(featureIndex: pending.featureIndex, function: pending.function, softwareID: softwareID) {
             if let error = message.error {
                 finish(token: pending.token, .failure(HIDPPDeviceError.device(error.code, featureIndex: error.featureIndex, function: error.function)))

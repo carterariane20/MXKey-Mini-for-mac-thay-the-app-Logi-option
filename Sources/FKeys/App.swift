@@ -2,6 +2,7 @@ import AppKit
 import FKeysKit
 import OSLog
 import SwiftUI
+import UserNotifications
 
 private let log = Logger(subsystem: "com.huytam.fkeys", category: "app")
 
@@ -28,7 +29,7 @@ struct FKeysApp: App {
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
     let state = AppState()
     let capsLockHUD = CapsLockHUD()
     let levelHUD = LevelHUD()
@@ -51,6 +52,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         NSApp.setActivationPolicy(.accessory)
+        // Without a delegate the low-battery banner is hidden while the app is active.
+        UNUserNotificationCenter.current().delegate = self
 
         capsLockHUD.isEnabled = state.capsLockHUDEnabled
         capsLockHUD.start()
@@ -81,35 +84,55 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         source.resume()
         termSignalSource = source
+
+        // Shutdown / restart: start giving the keys back before AppKit asks to terminate.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { _ = self?.beginShutdown() }
+        }
     }
 
     private var termSignalSource: DispatchSourceSignal?
 
-    /// Set once the keys have been given back (or the 2 s limit passed); the next terminate proceeds.
-    private var readyToQuit = false
-    private var isQuitting = false
+    private var shutdownTask: Task<Void, Never>?
+    private var didReplyToTerminate = false
 
+    /// Starts giving the keys back once; later calls return the same task.
+    private func beginShutdown() -> Task<Void, Never>? {
+        guard let controller = deviceController else { return nil }
+        if shutdownTask == nil {
+            shutdownTask = Task { @MainActor in await controller.shutdown() }
+        }
+        return shutdownTask
+    }
+
+    /// Never cancels: cancelling here would also cancel a logout, restart or shutdown.
+    /// `.terminateLater` runs the loop in the modal panel mode, which is one of the common
+    /// modes the HID manager is scheduled in, so the un-divert replies still arrive.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard !readyToQuit, let controller = deviceController else { return .terminateNow }
-        // Not .terminateLater: AppKit then runs the loop in a modal mode where the HID replies
-        // needed to give the keys back are not delivered. Cancel, restore, then quit again.
-        guard !isQuitting else { return .terminateCancel }
-        isQuitting = true
+        guard let shutdown = beginShutdown() else { return .terminateNow }
         Task { @MainActor in
-            await controller.shutdown()
-            self.finishQuit()
+            await shutdown.value
+            self.replyToTerminate()
         }
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))
-            self.finishQuit()
+            if !self.didReplyToTerminate { log.error("giving keys back took over 2 s; quitting anyway") }
+            self.replyToTerminate()
         }
-        return .terminateCancel
+        return .terminateLater
     }
 
-    private func finishQuit() {
-        guard !readyToQuit else { return }
-        readyToQuit = true
-        NSApp.terminate(nil)
+    private func replyToTerminate() {
+        guard !didReplyToTerminate else { return }
+        didReplyToTerminate = true
+        NSApp.reply(toApplicationShouldTerminate: true)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
     }
 
     /// Keeps `capsLockHUD.isEnabled` in step with the Settings toggle.

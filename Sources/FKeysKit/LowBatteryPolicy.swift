@@ -21,8 +21,12 @@ public struct LowBatteryPolicy: Sendable {
     /// Backlight level to restore while battery saving is on.
     public private(set) var savedBacklightLevel: Int?
 
-    public init(threshold: Int = 20) {
+    /// `hasNotified` / `savedBacklightLevel` restore a state saved before the app quit, so a
+    /// relaunch neither repeats the notification nor forgets a backlight it switched off.
+    public init(threshold: Int = 20, hasNotified: Bool = false, savedBacklightLevel: Int? = nil) {
         self.threshold = threshold
+        self.hasNotified = hasNotified
+        self.savedBacklightLevel = savedBacklightLevel
     }
 
     public mutating func update(_ status: BatteryStatus, backlightLevel: Int) -> [Effect] {
@@ -52,5 +56,11 @@ public struct LowBatteryPolicy: Sendable {
     /// The user set the backlight themself: battery saving no longer owns it, so nothing is restored.
     public mutating func forgetSavedBacklight() {
         savedBacklightLevel = nil
+    }
+
+    /// Battery saving was switched off by the user: returns the level to restore now, if saving was active.
+    public mutating func cancelSaving() -> Int? {
+        defer { savedBacklightLevel = nil }
+        return savedBacklightLevel
     }
 }

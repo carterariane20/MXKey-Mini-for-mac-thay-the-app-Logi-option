@@ -77,11 +77,20 @@ private struct DisconnectedNotice: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
-        if !state.isConnected {
+        if !state.isConnected || state.deviceProblem != nil || state.logiOptionsRunning {
             Section {
-                Label("Chưa kết nối bàn phím. Các điều khiển bàn phím bị tắt cho đến khi kết nối lại.",
-                      systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.secondary)
+                if let problem = state.deviceProblem {
+                    Label(problem, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                } else if !state.isConnected {
+                    Label("Chưa kết nối bàn phím. Các điều khiển bàn phím bị tắt cho đến khi kết nối lại.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
+                if state.logiOptionsRunning {
+                    Label(AppState.logiOptionsWarning, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -117,7 +126,15 @@ private struct KeysSettings: View {
             } header: {
                 Text(keyTitle(key))
             } footer: {
-                SettingsFooter("Mặc định: \(key.defaultAction.displayName)")
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsFooter("Mặc định: \(key.defaultAction.displayName)")
+                    if state.divertFailures.contains(key.cid) {
+                        Label("Không gán được: bàn phím không nhận lệnh chuyển phím này.",
+                              systemImage: "exclamationmark.triangle")
+                            .font(.callout)
+                            .foregroundStyle(.orange)
+                    }
+                }
             }
 
             Section {
@@ -136,9 +153,14 @@ private struct KeysSettings: View {
         }
     }
 
-    private func keyTitle(_ key: PhysicalKey) -> String {
-        if !key.label.isEmpty { return "Phím \(key.label)" }
-        return key.symbol == "moon" ? "Phím mặt trăng" : "Phím tăng âm lượng"
+    private func keyTitle(_ key: PhysicalKey) -> String { key.title }
+}
+
+extension PhysicalKey {
+    /// "Phím F4", or a name for the unlabeled keys; also the VoiceOver label.
+    var title: String {
+        if !label.isEmpty { return "Phím \(label)" }
+        return symbol == "moon" ? "Phím mặt trăng" : "Phím tăng âm lượng"
     }
 }
 
@@ -148,6 +170,8 @@ private struct KeyCap: View {
     let isSelected: Bool
     let action: () -> Void
 
+    private var failed: Bool { state.divertFailures.contains(key.cid) }
+
     var body: some View {
         Button(action: action) {
             VStack(spacing: 3) {
@@ -156,6 +180,14 @@ private struct KeyCap: View {
                     .frame(height: 18)
                 Text(key.label.isEmpty ? " " : key.label)
                     .font(.system(size: 10, weight: .medium))
+            }
+            .overlay(alignment: .topTrailing) {
+                if failed {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 8))
+                        .foregroundStyle(.orange)
+                        .offset(x: 10, y: -4)
+                }
             }
             .foregroundStyle(isSelected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
             .frame(width: 38, height: 46)
@@ -168,10 +200,9 @@ private struct KeyCap: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .focusEffectDisabled()
-        .help(state.keyMap.action(for: key.cid).displayName)
-        .accessibilityLabel(key.label.isEmpty ? "Phím \(key.symbol)" : "Phím \(key.label)")
-        .accessibilityValue(state.keyMap.action(for: key.cid).displayName)
+        .help(failed ? "Không gán được" : state.keyMap.action(for: key.cid).displayName)
+        .accessibilityLabel(key.title)
+        .accessibilityValue(state.keyMap.action(for: key.cid).displayName + (failed ? ", không gán được" : ""))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -328,14 +359,26 @@ private struct ShortcutRecorder: View {
 
 private struct BacklightSettings: View {
     @Environment(AppState.self) private var state
+    /// Slider position while dragging; written to the keyboard (NVRAM) only on release.
+    @State private var draftIndex: Double?
+
+    private var deviceIndex: Double {
+        Double(AppState.litSecondsSteps.firstIndex { $0 >= state.backlightLitSeconds }
+            ?? AppState.litSecondsSteps.count - 1)
+    }
 
     private var stepIndex: Binding<Double> {
-        Binding(
-            get: {
-                Double(AppState.litSecondsSteps.firstIndex { $0 >= state.backlightLitSeconds }
-                    ?? AppState.litSecondsSteps.count - 1)
-            },
-            set: { state.setBacklightLitSeconds(AppState.litSecondsSteps[Int($0)]) })
+        Binding(get: { draftIndex ?? deviceIndex }, set: { draftIndex = $0 })
+    }
+
+    private var shownSeconds: Int {
+        draftIndex.map { AppState.litSecondsSteps[Int($0)] } ?? state.backlightLitSeconds
+    }
+
+    private func commitSlider(editing: Bool) {
+        guard !editing, let index = draftIndex else { return }
+        draftIndex = nil
+        state.setBacklightLitSeconds(AppState.litSecondsSteps[Int(index)])
     }
 
     var body: some View {
@@ -364,10 +407,13 @@ private struct BacklightSettings: View {
 
                 LabeledContent("Thời gian sáng sau khi rút tay") {
                     HStack {
-                        Slider(value: stepIndex, in: 0...Double(AppState.litSecondsSteps.count - 1), step: 1)
+                        Slider(value: stepIndex, in: 0...Double(AppState.litSecondsSteps.count - 1), step: 1,
+                               onEditingChanged: commitSlider)
                             .frame(width: 180)
                             .labelsHidden()
-                        Text(Self.format(seconds: state.backlightLitSeconds))
+                            .accessibilityLabel("Thời gian sáng sau khi rút tay")
+                            .accessibilityValue(Self.spoken(seconds: shownSeconds))
+                        Text(Self.format(seconds: shownSeconds))
                             .monospacedDigit()
                             .foregroundStyle(.secondary)
                             .frame(width: 44, alignment: .trailing)
@@ -391,6 +437,10 @@ private struct BacklightSettings: View {
 
     static func format(seconds: Int) -> String {
         seconds < 60 ? "\(seconds) s" : "\(seconds / 60) ph"
+    }
+
+    static func spoken(seconds: Int) -> String {
+        seconds < 60 ? "\(seconds) giây" : "\(seconds / 60) phút"
     }
 }
 
@@ -422,6 +472,21 @@ private struct BatterySettings: View {
                     }
                 }
                 Toggle("Hiện % trên thanh menu", isOn: $state.showBatteryPercentInMenuBar)
+            } footer: {
+                if state.notificationsDenied {
+                    HStack {
+                        Label("Thông báo của MXKey Mini đang bị tắt nên sẽ không có nhắc pin yếu.",
+                              systemImage: "bell.slash")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Mở Thông báo") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.huytam.mxkeymini") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
             }
         }
     }

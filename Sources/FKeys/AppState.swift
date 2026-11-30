@@ -14,13 +14,22 @@ final class AppState {
     // MARK: Connection
     var isConnected = false
     var deviceName = "MX Keys Mini"
+    /// Why the keyboard cannot be used although it may be there (open failed, no replies).
+    var deviceProblem: String?
+    /// Logi Options+ also handles the keys, so actions may run twice.
+    var logiOptionsRunning = false
 
     // MARK: Battery
     var batteryPercent: Int?
     var isCharging = false
     var lowBatteryThreshold: Int {
-        didSet { defaults.set(lowBatteryThreshold, forKey: Keys.lowBattery) }
+        didSet {
+            defaults.set(lowBatteryThreshold, forKey: Keys.lowBattery)
+            onSetLowBatteryThreshold?(lowBatteryThreshold)
+        }
     }
+    /// The low-battery banner cannot appear (notifications denied in System Settings).
+    var notificationsDenied = false
     var showBatteryPercentInMenuBar: Bool {
         didSet { defaults.set(showBatteryPercentInMenuBar, forKey: Keys.showPercent) }
     }
@@ -31,6 +40,8 @@ final class AppState {
     }
     /// nil = unknown (not read from the keyboard yet).
     var fnLock: Bool?
+    /// Keys whose divert write failed after a retry (their action does not run).
+    var divertFailures: Set<UInt16> = []
 
     // MARK: Backlight
     var backlightEnabled = false
@@ -64,6 +75,7 @@ final class AppState {
     var onSetBacklightLevel: ((Int) -> Void)?
     var onSetBacklightPowerSave: ((Bool) -> Void)?
     var onSetBacklightLitSeconds: ((Int) -> Void)?
+    var onSetLowBatteryThreshold: ((Int) -> Void)?
 
     @ObservationIgnored private let defaults: UserDefaults
 
@@ -120,7 +132,7 @@ final class AppState {
     }
 
     func setBacklightLevel(_ level: Int) {
-        let clamped = min(max(level, 0), backlightLevelCount - 1)
+        let clamped = min(max(level, 0), max(backlightLevelCount, 1) - 1)
         backlightLevel = clamped
         onSetBacklightLevel?(clamped)
     }
@@ -131,6 +143,7 @@ final class AppState {
     }
 
     func setBacklightLitSeconds(_ seconds: Int) {
+        guard seconds != backlightLitSeconds else { return }
         backlightLitSeconds = seconds
         onSetBacklightLitSeconds?(seconds)
     }

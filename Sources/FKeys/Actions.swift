@@ -8,14 +8,23 @@ import os
 final class ActionPerformer {
     static var hasAccessibility: Bool { AXIsProcessTrusted() }
 
+    /// Shows the system prompt only the first time ever (it is noisy on every launch);
+    /// after that the menu and Settings point to System Settings instead.
+    static func requestAccessibilityOnce(defaults: UserDefaults = .standard) {
+        let key = "didPromptAccessibility"
+        guard !hasAccessibility, !defaults.bool(forKey: key) else { return }
+        defaults.set(true, forKey: key)
+        requestAccessibility()
+    }
+
     static func requestAccessibility() {
         // Literal value of kAXTrustedCheckOptionPrompt (the C global is not concurrency-safe in Swift 6).
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
 
     var keyMap: KeyMap
-    /// +1 / -1. Implemented by the HID module.
-    var backlightStep: ((Int) -> Void)?
+    /// +1 / -1. Returns false when the level is at its limit, which ends a held-key repeat.
+    var backlightStep: ((Int) -> Bool)?
 
     private let log = Logger(subsystem: "com.huytam.fkeys", category: "action")
     private var repeaters: [UInt16: HoldRepeater] = [:]
@@ -30,22 +39,19 @@ final class ActionPerformer {
 
     func keyDown(cid: UInt16) {
         let action = keyMap.action(for: cid)
-        perform(action, cid: cid)
-        guard action.repeatsWhileHeld else { return }
+        let canRepeat = perform(action, cid: cid)
+        guard action.repeatsWhileHeld, canRepeat else { return }
         var r = HoldRepeater()
         _ = r.keyDown(at: Self.nowMs())
         repeaters[cid] = r
         repeatActions[cid] = action
-        startTimerIfNeeded()
+        scheduleTimer()
     }
 
     func keyUp(cid: UInt16) {
         repeaters[cid] = nil
         repeatActions[cid] = nil
-        if repeaters.isEmpty {
-            timer?.invalidate()
-            timer = nil
-        }
+        scheduleTimer()
     }
 
     /// Stops every held-key repeat. Call when the keyboard disconnects, since its key-up never arrives.
@@ -56,9 +62,13 @@ final class ActionPerformer {
         timer = nil
     }
 
-    private func startTimerIfNeeded() {
-        guard timer == nil else { return }
-        let t = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in
+    /// One-shot timer at the earliest due repeat (none while nothing is held).
+    private func scheduleTimer() {
+        timer?.invalidate()
+        timer = nil
+        guard let next = repeaters.values.compactMap(\.nextFire).min() else { return }
+        let delay = max(Double(next - Self.nowMs()) / 1000, 0.001)
+        let t = Timer(timeInterval: delay, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
         // .common so repeats keep running while the menu bar menu is open.
@@ -72,19 +82,29 @@ final class ActionPerformer {
             guard var r = repeaters[cid], let action = repeatActions[cid] else { continue }
             let n = r.tick(at: now)
             repeaters[cid] = r
-            for _ in 0..<n { perform(action, cid: cid) }
+            for _ in 0..<n where repeaters[cid] != nil {
+                if !perform(action, cid: cid) { repeaters[cid] = nil }
+            }
+            // Capped (no key-up came) or stopped at a limit.
+            if repeaters[cid]?.isHeld != true {
+                repeaters[cid] = nil
+                repeatActions[cid] = nil
+            }
         }
+        scheduleTimer()
     }
 
     // MARK: Perform
 
     func perform(_ action: KeyAction) { perform(action, cid: nil) }
 
-    private func perform(_ action: KeyAction, cid: UInt16?) {
+    /// Returns false when repeating this action further is pointless (backlight at its limit).
+    @discardableResult
+    private func perform(_ action: KeyAction, cid: UInt16?) -> Bool {
         log.info("action cid=\(cid.map(String.init) ?? "-", privacy: .public) \(String(describing: action), privacy: .public)")
         switch action {
-        case .backlightDown: backlightStep?(-1)
-        case .backlightUp: backlightStep?(1)
+        case .backlightDown: return backlightStep?(-1) ?? false
+        case .backlightUp: return backlightStep?(1) ?? false
         case .volumeUp: postMediaKey(0)
         case .volumeDown: postMediaKey(1)
         case .mute: postMediaKey(7)
@@ -107,6 +127,7 @@ final class ActionPerformer {
         case .shortcut(let keyCode, let modifiers):
             postKey(CGKeyCode(keyCode), flags: CGEventFlags(rawValue: modifiers))
         }
+        return true
     }
 
     // MARK: Helpers

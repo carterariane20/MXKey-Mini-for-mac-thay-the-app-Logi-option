@@ -8,6 +8,8 @@ public final class BatteryMonitor {
     public var onBatteryChanged: ((BatteryStatus) -> Void)?
     public private(set) var status: BatteryStatus?
     public var pollInterval: Duration = .seconds(600)
+    /// false: the owner calls `refresh()` itself after connecting (to order it after other requests).
+    public var refreshesOnConnect = true
 
     private let device: HIDPPDevice
     private var pollTask: Task<Void, Never>?
@@ -17,7 +19,7 @@ public final class BatteryMonitor {
         self.device = device
         device.addNotificationHandler { [weak self] message in self?.handle(message) }
         device.addConnectionHandler { [weak self] connected in
-            guard connected, let self else { return }
+            guard connected, let self, self.refreshesOnConnect else { return }
             Task { @MainActor in await self.refresh() }
         }
     }

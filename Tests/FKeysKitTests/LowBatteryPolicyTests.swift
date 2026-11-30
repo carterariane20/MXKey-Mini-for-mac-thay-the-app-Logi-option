@@ -88,3 +88,19 @@ private func battery(_ percent: Int, charging: Bool = false) -> BatteryStatus {
     // Charging later leaves the backlight as the user set it.
     #expect(policy.update(battery(16, charging: true), backlightLevel: 0) == [])
 }
+
+@Test func cancelSavingReturnsLevelOnce() {
+    var policy = LowBatteryPolicy(threshold: 20)
+    #expect(policy.cancelSaving() == nil)
+    _ = policy.update(battery(15), backlightLevel: 4)
+    #expect(policy.cancelSaving() == 4)
+    #expect(policy.cancelSaving() == nil)
+    #expect(policy.update(battery(16, charging: true), backlightLevel: 0) == [])
+}
+
+@Test func restoredStateSurvivesRelaunch() {
+    // Saved before quitting: notified, backlight 3 switched off.
+    var policy = LowBatteryPolicy(threshold: 20, hasNotified: true, savedBacklightLevel: 3)
+    #expect(policy.update(battery(15), backlightLevel: 0) == [])
+    #expect(policy.update(battery(15, charging: true), backlightLevel: 0) == [.restoreBacklight(level: 3)])
+}
