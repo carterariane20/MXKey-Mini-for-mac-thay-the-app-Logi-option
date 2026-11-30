@@ -6,6 +6,7 @@
 //   fkeys-probe --battery               battery status
 //   fkeys-probe --fnlock on|off|status  on: top row = F1...F12, off: top row = media keys
 //   fkeys-probe --verify-writes         write level / power save / duration / fn lock, read back, restore exactly
+//   fkeys-probe --events <s>            print every notification and getBacklightInfo every 5 s (read-only)
 import Foundation
 import FKeysKit
 import FKeysHID
@@ -17,7 +18,7 @@ func fail(_ message: String) -> Never {
 
 func hexList(_ bytes: [UInt8]) -> String { bytes.map(hex2).joined(separator: " ") }
 
-let usage = "usage: fkeys-probe [--listen <seconds> [cid,...]] [--backlight <0-7>] [--backlight-info] [--battery] [--fnlock on|off|status] [--verify-writes]"
+let usage = "usage: fkeys-probe [--listen <seconds> [cid,...]] [--backlight <0-7>] [--backlight-info] [--battery] [--fnlock on|off|status] [--verify-writes] [--events <seconds>]"
 let arguments = Array(CommandLine.arguments.dropFirst())
 let device = HIDPPDevice(softwareID: HIDPP.probeSoftwareID)
 device.start()
@@ -196,6 +197,30 @@ func describe(_ info: ControlInfo) -> String {
     if failures > 0 { throw HIDPPDeviceError.badResponse("\(failures) check(s) failed") }
 }
 
+/// Prints every unsolicited report with the feature it belongs to; polls getBacklightInfo every 5 s.
+@MainActor func events(seconds: Double) async throws {
+    var names: [UInt8: String] = [:]
+    for (index, entry) in try await device.allFeatures() {
+        names[index] = "0x\(hex4(entry.featureID)) \(HIDPPFeature.name(entry.featureID) ?? "?")"
+    }
+    let start = Date()
+    func stamp() -> String { String(format: "[%7.3fs] ", Date().timeIntervalSince(start)) }
+    device.addNotificationHandler { message in
+        print(stamp() + "event \(names[message.featureIndex] ?? "index \(message.featureIndex)") fn \(message.function): \(hexList(message.params))")
+    }
+    print("listening \(seconds)s for notifications (read-only)")
+    let end = Date().addingTimeInterval(seconds)
+    var nextPoll = Date()
+    while Date() < end, device.isConnected {
+        if Date() >= nextPoll {
+            let info = try await device.request(feature: HIDPPFeature.backlight2, function: 2)
+            print(stamp() + "getBacklightInfo: \(hexList(Array(info.prefix(8))))")
+            nextPoll = nextPoll.addingTimeInterval(5)
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+    }
+}
+
 var interrupted = false
 
 @MainActor func listen(seconds: Double, cids: [UInt16]) async throws {
@@ -279,6 +304,9 @@ do {
         }
     case "--verify-writes":
         try await verifyWrites()
+    case "--events":
+        guard arguments.count == 2, let seconds = Double(arguments[1]) else { fail("usage: --events <seconds>") }
+        try await events(seconds: seconds)
     case "--listen":
         guard arguments.count >= 2, let seconds = Double(arguments[1]) else { fail("usage: --listen <seconds> [cid,cid,...]") }
         let cids = arguments.count > 2

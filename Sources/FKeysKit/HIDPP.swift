@@ -132,6 +132,7 @@ public enum HIDPPFeature {
     public static let unifiedBattery: UInt16 = 0x1004
     public static let backlight2: UInt16 = 0x1982
     public static let reprogControlsV4: UInt16 = 0x1B04
+    public static let wirelessDeviceStatus: UInt16 = 0x1D4B
     public static let fnInversionK375s: UInt16 = 0x40A3
 
     /// Names from Solaar's feature list, for display only.
@@ -500,15 +501,13 @@ public struct BacklightConfig: Equatable, Sendable {
     /// Seconds the backlight stays on after the hands leave (first duration).
     public var litDurationSeconds: Int { Int(durations[0]) * 5 }
 
-    /// Sets hands out / hands in / powered to `seconds` (5 s steps, 5 s...30 min). The 4th
-    /// duration is kept as read: it reads 0 on this keyboard and Solaar's BACKLIGHT2 knows only 3.
+    /// Sets the hands-out duration (the first one) to `seconds` (5 s steps, 5 s...30 min).
+    /// Hands in, powered and the 4th duration are written back as read.
     public mutating func setLitDuration(seconds: Int) {
         let clamped = min(max(seconds, Self.litDurationRange.lowerBound), Self.litDurationRange.upperBound)
         let units = UInt16((clamped + 2) / 5)
-        for offset in [0, 2, 4] {
-            durationBytes[offset] = UInt8(units & 0xFF)
-            durationBytes[offset + 1] = UInt8(units >> 8)
-        }
+        durationBytes[0] = UInt8(units & 0xFF)
+        durationBytes[1] = UInt8(units >> 8)
     }
 
     /// setBacklightConfig params for this config: mode forced to permanent manual (3),

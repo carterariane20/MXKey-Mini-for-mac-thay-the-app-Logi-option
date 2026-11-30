@@ -101,3 +101,69 @@ private func freshDefaults() -> UserDefaults {
     #expect(Set(KeyAction.builtInChoices.map(\.displayName)).count == KeyAction.builtInChoices.count)
     for key in MXKeysMini.keys { #expect(KeyAction.builtInChoices.contains(key.defaultAction)) }
 }
+
+@Test func defaultDivertSetIsTenKeysWithoutF6() {
+    let set = KeyMap.defaults.divertedCIDs()
+    #expect(set.count == 10)
+    #expect(!set.contains(f6DictationCID))
+}
+
+@Test func firmwareNativeSwitchLeavesOnlyMatchingKeys() {
+    var map = KeyMap.defaults
+    // Switch on: defaults equal to the firmware function stay with the keyboard.
+    #expect(map.divertedCIDs(leavingNativeKeys: true) == [264, 266, 284, 285])
+    // A different action on a native key still needs the divert.
+    map.set(.volumeUp, for: 226)
+    #expect(map.shouldDivert(cid: 226, leavingNativeKeys: true))
+    // F7's default is not its firmware function: always diverted.
+    #expect(map.shouldDivert(cid: 264, leavingNativeKeys: true))
+    map.set(.firmwareDefault, for: 264)
+    #expect(!map.shouldDivert(cid: 264, leavingNativeKeys: true))
+    #expect(!map.shouldDivert(cid: 264, leavingNativeKeys: false))
+}
+
+@Test func divertChangesDiffOnlyChangedKeys() {
+    let all = KeyMap.defaults.divertedCIDs()
+    // Unknown device state: every key is written, in table order.
+    let full = divertChanges(applied: [:], desired: all)
+    #expect(full.count == MXKeysMini.keys.count)
+    #expect(full.first == DivertChange(cid: 226, divert: true))
+    #expect(full.contains(DivertChange(cid: 259, divert: false)))
+    // Applied already matches: nothing to write.
+    var applied: [UInt16: Bool] = [:]
+    for c in full { applied[c.cid] = c.divert }
+    #expect(divertChanges(applied: applied, desired: all).isEmpty)
+    // One key set to firmware default: only that key is written.
+    var map = KeyMap.defaults
+    map.set(.firmwareDefault, for: 227)
+    #expect(divertChanges(applied: applied, desired: map.divertedCIDs()) == [DivertChange(cid: 227, divert: false)])
+}
+
+@Test func holdRepeaterStopsAfterMaxDuration() {
+    var r = HoldRepeater(initialDelay: 1000, interval: 150, maxDuration: 5000)
+    var fires = r.keyDown(at: 0) ? 1 : 0
+    for t in stride(from: 0, through: 20000, by: 25) { fires += r.tick(at: t) }
+    // 1000, 1150, ..., 4900 = 27 repeats, then nothing more although no key-up came.
+    #expect(fires == 1 + 27)
+    #expect(!r.isHeld)
+    #expect(r.tick(at: 30000) == 0)
+    // A late tick does not burst past the cap.
+    var late = HoldRepeater(initialDelay: 1000, interval: 150, maxDuration: 5000)
+    _ = late.keyDown(at: 0)
+    #expect(late.tick(at: 60000) == 27)
+}
+
+@Test func coalescerKeepsOneInFlightAndLatestPending() {
+    var c = LatestValueCoalescer<Int>()
+    #expect(c.submit(1) == 1)
+    #expect(c.submit(2) == nil)
+    #expect(c.submit(3) == nil)
+    #expect(c.latest == 3)
+    #expect(c.finish() == 3)
+    #expect(c.latest == 3)
+    #expect(c.finish() == nil)
+    #expect(c.latest == nil)
+    #expect(c.submit(4) == 4)
+    c.reset()
+    #expect(c.submit(5) == 5)
+}

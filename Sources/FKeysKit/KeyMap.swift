@@ -20,13 +20,85 @@ public struct KeyMap: Codable, Equatable, Sendable {
 
     public mutating func resetToDefaults() { self = .defaults }
 
+    /// What the firmware itself sends for a key when it is not diverted, where that equals one
+    /// of our actions. F7/F8/F9/moon are left out: their firmware functions (emoji, snipping,
+    /// mic mute, lock) are not actions FKeys offers.
+    public static let firmwareNativeActions: [UInt16: KeyAction] = [
+        226: .backlightDown, 227: .backlightUp, 259: .dictation,
+        229: .playPause, 231: .mute, 232: .volumeDown, 233: .volumeUp,
+    ]
+
+    /// Design switch: true leaves every key whose action equals its firmware function
+    /// undiverted (the keyboard handles it); false does that only for F6 dictation.
+    public static let leavesFirmwareNativeKeysUndiverted = false
+
     /// Whether the keyboard must be told to divert this key to FKeys.
-    public func shouldDivert(cid: UInt16) -> Bool {
-        switch action(for: cid) {
-        case .firmwareDefault: false
-        case .dictation: cid != f6DictationCID
-        default: true
+    public func shouldDivert(cid: UInt16, leavingNativeKeys: Bool = KeyMap.leavesFirmwareNativeKeysUndiverted) -> Bool {
+        let action = action(for: cid)
+        if action == .firmwareDefault { return false }
+        if let native = Self.firmwareNativeActions[cid], native == action,
+           leavingNativeKeys || cid == f6DictationCID {
+            return false
         }
+        return true
+    }
+
+    /// CIDs of `MXKeysMini.keys` that must be diverted.
+    public func divertedCIDs(leavingNativeKeys: Bool = KeyMap.leavesFirmwareNativeKeysUndiverted) -> Set<UInt16> {
+        Set(MXKeysMini.keys.map(\.cid).filter { shouldDivert(cid: $0, leavingNativeKeys: leavingNativeKeys) })
+    }
+}
+
+/// One setCidReporting write.
+public struct DivertChange: Equatable, Sendable {
+    public var cid: UInt16
+    public var divert: Bool
+    public init(cid: UInt16, divert: Bool) { self.cid = cid; self.divert = divert }
+}
+
+/// Divert writes that bring the keyboard from `applied` (what is known to be set on the
+/// device; missing = unknown) to `desired`, for `keys` in order.
+public func divertChanges(applied: [UInt16: Bool], desired: Set<UInt16>,
+                          keys: [UInt16] = MXKeysMini.keys.map(\.cid)) -> [DivertChange] {
+    keys.compactMap { cid in
+        let want = desired.contains(cid)
+        return applied[cid] == want ? nil : DivertChange(cid: cid, divert: want)
+    }
+}
+
+/// At most one write in flight plus the latest pending value; older pending values are dropped.
+public struct LatestValueCoalescer<Value: Equatable & Sendable>: Sendable {
+    public private(set) var inFlight: Value?
+    public private(set) var pending: Value?
+
+    public init() {}
+
+    /// The newest value submitted and not yet written.
+    public var latest: Value? { pending ?? inFlight }
+
+    /// Returns the value to write now, or nil when a write is in flight (the value waits).
+    public mutating func submit(_ value: Value) -> Value? {
+        if inFlight != nil {
+            pending = value
+            return nil
+        }
+        inFlight = value
+        return value
+    }
+
+    /// The write in flight finished; returns the next value to write, if any.
+    public mutating func finish() -> Value? {
+        inFlight = nil
+        guard let next = pending else { return nil }
+        pending = nil
+        inFlight = next
+        return next
+    }
+
+    /// Drops everything (e.g. after a failed write).
+    public mutating func reset() {
+        inFlight = nil
+        pending = nil
     }
 }
 
@@ -52,16 +124,20 @@ public struct KeyMapStore {
 }
 
 /// Repeat-while-held timing, driven with explicit millisecond timestamps.
-/// Fires on key down, then after `initialDelay` every `interval` until key up.
+/// Fires on key down, then after `initialDelay` every `interval` until key up, for at most
+/// `maxDuration` after key down (a key-up lost over BLE must not repeat forever).
 public struct HoldRepeater: Sendable {
     public let initialDelay: Int
     public let interval: Int
+    public let maxDuration: Int
     /// Time of the next due fire while held; nil when idle.
     public private(set) var nextFire: Int?
+    private var deadline = 0
 
-    public init(initialDelay: Int = 1000, interval: Int = 150) {
+    public init(initialDelay: Int = 1000, interval: Int = 150, maxDuration: Int = 5000) {
         self.initialDelay = initialDelay
         self.interval = interval
+        self.maxDuration = maxDuration
     }
 
     public var isHeld: Bool { nextFire != nil }
@@ -69,18 +145,19 @@ public struct HoldRepeater: Sendable {
     /// Key went down at `now`. Returns true: fire once immediately.
     public mutating func keyDown(at now: Int) -> Bool {
         nextFire = now + initialDelay
+        deadline = now + maxDuration
         return true
     }
 
-    /// Number of repeat fires due at `now` (call from a timer).
+    /// Number of repeat fires due at `now` (call from a timer). Stops (isHeld false) after `maxDuration`.
     public mutating func tick(at now: Int) -> Int {
         guard var next = nextFire else { return 0 }
         var count = 0
-        while next <= now {
+        while next <= now, next <= deadline {
             count += 1
             next += interval
         }
-        nextFire = next
+        nextFire = next > deadline ? nil : next
         return count
     }
 

@@ -157,16 +157,16 @@ private func report(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0, c
     config.isEnabled = false
     #expect(config.setRequest()[0] == 0x00)
 
-    // Verified on the device: 30 s -> 06 00 for the first three durations, 4th kept.
+    // Only the hands-out duration changes; hands in / powered / 4th are written back as read.
     var duration = try #require(BacklightConfig(params: raw))
     duration.durationBytes[6] = 0x07
     duration.setLitDuration(seconds: 30)
-    #expect(duration.durationBytes == [0x06, 0x00, 0x06, 0x00, 0x06, 0x00, 0x07, 0x00])
+    #expect(duration.durationBytes == [0x06, 0x00, 0x03, 0x00, 0x03, 0x00, 0x07, 0x00])
     #expect(duration.litDurationSeconds == 30)
     duration.setLitDuration(seconds: 1)
-    #expect(duration.durations.prefix(3) == [1, 1, 1])
+    #expect(duration.durations.prefix(3) == [1, 3, 3])
     duration.setLitDuration(seconds: 3600)
-    #expect(duration.durations.prefix(3) == [360, 360, 360] && duration.durationBytes[0...1] == [0x68, 0x01])
+    #expect(duration.durations.prefix(3) == [360, 3, 3] && duration.durationBytes[0...1] == [0x68, 0x01])
     duration.setLitDuration(seconds: 62)
     #expect(duration.litDurationSeconds == 60)
 }

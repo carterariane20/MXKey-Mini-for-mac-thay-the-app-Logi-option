@@ -61,3 +61,30 @@ private func battery(_ percent: Int, charging: Bool = false) -> BatteryStatus {
     // Charging later must not switch on a backlight the user had turned off.
     #expect(policy.update(battery(16, charging: true), backlightLevel: 0) == [])
 }
+
+@Test func highThresholdDoesNotFlap() {
+    // Threshold 40: saving must not end at the fixed 25 % (below the threshold) nor at 40 %.
+    var policy = LowBatteryPolicy(threshold: 40)
+    #expect(policy.update(battery(39), backlightLevel: 3) == [.notifyLow(percent: 39), .backlightOff(savedLevel: 3)])
+    #expect(policy.update(battery(40), backlightLevel: 0) == [])
+    #expect(policy.update(battery(39), backlightLevel: 0) == [])
+    #expect(policy.update(battery(44), backlightLevel: 0) == [])
+    #expect(policy.savedBacklightLevel == 3)
+    #expect(policy.update(battery(45), backlightLevel: 0) == [.restoreBacklight(level: 3)])
+}
+
+@Test func thresholdThirtyRestoresAtThirtyFive() {
+    var policy = LowBatteryPolicy(threshold: 30)
+    _ = policy.update(battery(29), backlightLevel: 2)
+    #expect(policy.update(battery(30), backlightLevel: 0) == [])
+    #expect(policy.update(battery(34), backlightLevel: 0) == [])
+    #expect(policy.update(battery(35), backlightLevel: 0) == [.restoreBacklight(level: 2)])
+}
+
+@Test func userChangeForgetsSavedBacklight() {
+    var policy = LowBatteryPolicy(threshold: 20)
+    _ = policy.update(battery(15), backlightLevel: 4)
+    policy.forgetSavedBacklight()
+    // Charging later leaves the backlight as the user set it.
+    #expect(policy.update(battery(16, charging: true), backlightLevel: 0) == [])
+}

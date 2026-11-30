@@ -14,7 +14,7 @@ public struct LowBatteryPolicy: Sendable {
     public var threshold: Int
     /// The notification re-arms at threshold + rearmMargin percent or when charging.
     public var rearmMargin = 5
-    /// Battery saving ends at this percent or when charging.
+    /// Battery saving ends at this percent (but never below threshold + rearmMargin) or when charging.
     public var restorePercent = 25
 
     public private(set) var hasNotified = false
@@ -37,7 +37,8 @@ public struct LowBatteryPolicy: Sendable {
             effects.append(.notifyLow(percent: status.percent))
         }
 
-        if let saved = savedBacklightLevel, status.isCharging || status.percent >= restorePercent {
+        let restoreAt = max(restorePercent, threshold + rearmMargin)
+        if let saved = savedBacklightLevel, status.isCharging || status.percent >= restoreAt {
             savedBacklightLevel = nil
             effects.append(.restoreBacklight(level: saved))
         } else if isLow, savedBacklightLevel == nil, backlightLevel > 0 {
@@ -46,5 +47,10 @@ public struct LowBatteryPolicy: Sendable {
             effects.append(.backlightOff(savedLevel: backlightLevel))
         }
         return effects
+    }
+
+    /// The user set the backlight themself: battery saving no longer owns it, so nothing is restored.
+    public mutating func forgetSavedBacklight() {
+        savedBacklightLevel = nil
     }
 }
