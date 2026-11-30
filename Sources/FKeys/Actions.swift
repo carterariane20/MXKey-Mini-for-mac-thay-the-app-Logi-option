@@ -48,11 +48,22 @@ final class ActionPerformer {
         }
     }
 
+    /// Stops every held-key repeat. Call when the keyboard disconnects, since its key-up never arrives.
+    func releaseAll() {
+        repeaters.removeAll()
+        repeatActions.removeAll()
+        timer?.invalidate()
+        timer = nil
+    }
+
     private func startTimerIfNeeded() {
         guard timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.025, repeats: true) { [weak self] _ in
+        let t = Timer(timeInterval: 0.025, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated { self?.tick() }
         }
+        // .common so repeats keep running while the menu bar menu is open.
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
     }
 
     private func tick() {
