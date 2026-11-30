@@ -8,8 +8,9 @@ public enum HIDPP {
     public static let longReportLength = 20
     /// Device index of a device connected directly (Bluetooth / USB cable), not via a receiver.
     public static let directDeviceIndex: UInt8 = 0xFF
-    /// Software ID used by FKeys (1...15). Options+ uses its own; responses are matched on it.
-    public static let defaultSoftwareID: UInt8 = 0x0A
+    /// Software IDs (1...15), one per process so each matches only its own replies.
+    public static let appSoftwareID: UInt8 = 0x0B
+    public static let probeSoftwareID: UInt8 = 0x0A
     /// Feature index that marks a HID++ 2.0 error response.
     public static let errorFeatureIndex: UInt8 = 0xFF
     /// Vendor collection that carries HID++ over Bluetooth LE.
@@ -131,6 +132,7 @@ public enum HIDPPFeature {
     public static let unifiedBattery: UInt16 = 0x1004
     public static let backlight2: UInt16 = 0x1982
     public static let reprogControlsV4: UInt16 = 0x1B04
+    public static let fnInversionK375s: UInt16 = 0x40A3
 
     /// Names from Solaar's feature list, for display only.
     public static func name(_ id: UInt16) -> String? {
@@ -338,6 +340,24 @@ public struct DivertedKeyTracker: Sendable {
 
 // MARK: - Battery
 
+/// Battery state independent of the HID++ feature that reported it.
+public struct BatteryStatus: Equatable, Sendable {
+    public enum Charging: Equatable, Sendable {
+        case discharging, charging, slowCharging, nearlyFull, full, error
+    }
+
+    public var percent: Int
+    public var charging: Charging
+
+    public init(percent: Int, charging: Charging) {
+        self.percent = percent
+        self.charging = charging
+    }
+
+    /// On external power (charging or already full).
+    public var isCharging: Bool { charging != .discharging && charging != .error }
+}
+
 /// UNIFIED_BATTERY (0x1004) getStatus (fn1) and battery event (fn0, swId 0):
 /// soc%, level bits, charging status, external power.
 public struct UnifiedBatteryStatus: Equatable, Sendable {
@@ -360,6 +380,18 @@ public struct UnifiedBatteryStatus: Equatable, Sendable {
 
     public var charging: Charging? { Charging(rawValue: chargingRaw) }
     public var isCharging: Bool { charging == .charging || charging == .nearlyFull || charging == .slowCharging }
+
+    public var batteryStatus: BatteryStatus {
+        let charging: BatteryStatus.Charging = switch self.charging {
+        case .discharging: .discharging
+        case .charging: .charging
+        case .nearlyFull: .nearlyFull
+        case .full: .full
+        case .slowCharging: .slowCharging
+        case nil: .error
+        }
+        return BatteryStatus(percent: Int(percent), charging: charging)
+    }
 
     public var levelName: String {
         if level & 0x08 != 0 { return "full" }
@@ -397,6 +429,18 @@ public struct BatteryLevelStatus: Equatable, Sendable {
     }
 
     public var isCharging: Bool { status == 1 || status == 2 || status == 4 }
+
+    public var batteryStatus: BatteryStatus {
+        let charging: BatteryStatus.Charging = switch status {
+        case 0: .discharging
+        case 1: .charging
+        case 2: .nearlyFull
+        case 3: .full
+        case 4: .slowCharging
+        default: .error
+        }
+        return BatteryStatus(percent: Int(percent), charging: charging)
+    }
 }
 
 // MARK: - BACKLIGHT2 (0x1982)
@@ -438,10 +482,39 @@ public struct BacklightConfig: Equatable, Sendable {
     /// Durations in 5 s units (hands out, hands in, powered, 4th unused here).
     public var durations: [UInt16] { stride(from: 0, to: 8, by: 2).map { HIDPP.le16(durationBytes, $0) } }
 
-    /// setBacklightConfig params that keep everything and set a permanent manual level.
-    public func setLevelRequest(_ newLevel: UInt8) -> [UInt8] {
-        let newOptions = (options & 0x07) | (3 << 3)
-        return [enabled, newOptions, 0xFF, newLevel] + durationBytes
+    public var isEnabled: Bool {
+        get { enabled != 0 }
+        set { enabled = newValue ? 1 : 0 }
+    }
+
+    /// Options bit 2 (supported bit 2 says the keyboard has it).
+    public static let powerSaveBit: UInt8 = 0x04
+
+    public var powerSave: Bool {
+        get { options & Self.powerSaveBit != 0 }
+        set { options = newValue ? options | Self.powerSaveBit : options & ~Self.powerSaveBit }
+    }
+
+    public static let litDurationRange = 5...1800
+
+    /// Seconds the backlight stays on after the hands leave (first duration).
+    public var litDurationSeconds: Int { Int(durations[0]) * 5 }
+
+    /// Sets hands out / hands in / powered to `seconds` (5 s steps, 5 s...30 min). The 4th
+    /// duration is kept as read: it reads 0 on this keyboard and Solaar's BACKLIGHT2 knows only 3.
+    public mutating func setLitDuration(seconds: Int) {
+        let clamped = min(max(seconds, Self.litDurationRange.lowerBound), Self.litDurationRange.upperBound)
+        let units = UInt16((clamped + 2) / 5)
+        for offset in [0, 2, 4] {
+            durationBytes[offset] = UInt8(units & 0xFF)
+            durationBytes[offset + 1] = UInt8(units >> 8)
+        }
+    }
+
+    /// setBacklightConfig params for this config: mode forced to permanent manual (3),
+    /// every other option bit and the durations exactly as read, effect 0xFF (unchanged).
+    public func setRequest() -> [UInt8] {
+        [enabled, (options & ~0x18) | (3 << 3), 0xFF, level] + durationBytes
     }
 }
 
@@ -456,6 +529,26 @@ public struct BacklightInfo: Equatable, Sendable {
         guard params.count >= 4 else { return nil }
         levelCount = params[0]; currentLevel = params[1]; status = params[2]; effect = params[3]
     }
+}
+
+// MARK: - K375S_FN_INVERSION (0x40A3)
+
+/// fn0 getFnInversion([0xFF]) -> [host, inverted, ...]; fn1 setFnInversion([0xFF, inverted]).
+/// `isInverted` true: the top row sends its media/special function, Fn + key sends F1...F12.
+public struct FnInversionState: Equatable, Sendable {
+    public var hostIndex: UInt8
+    public var isInverted: Bool
+
+    public init?(params: [UInt8]) {
+        guard params.count >= 2 else { return nil }
+        hostIndex = params[0]
+        isInverted = params[1] & 0x01 != 0
+    }
+
+    /// 0xFF = the current host.
+    public static let readRequest: [UInt8] = [0xFF]
+
+    public static func setRequest(inverted: Bool) -> [UInt8] { [0xFF, inverted ? 1 : 0] }
 }
 
 // MARK: - Formatting

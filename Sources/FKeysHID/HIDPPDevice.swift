@@ -56,7 +56,8 @@ public final class HIDPPDevice {
     private let log = Logger(subsystem: "com.huytam.fkeys", category: "hidpp")
     private let manager: IOHIDManager
     private var device: IOHIDDevice?
-    private let reportBuffer = UnsafeMutablePointer<UInt8>.allocate(capacity: 64)
+    /// Input report buffer of the open device; freed on close (and with this object).
+    private var reportBuffer: ReportBuffer?
     private var featureIndexes: [UInt16: UInt8] = [:]
     private var notificationHandlers: [(HIDPPMessage) -> Void] = []
     private var connectionHandlers: [(Bool) -> Void] = []
@@ -66,6 +67,7 @@ public final class HIDPPDevice {
         var token: Int
         var featureIndex: UInt8
         var function: UInt8
+        var accept: (([UInt8]) -> Bool)?
         var continuation: CheckedContinuation<[UInt8], any Error>
         var timeoutTask: Task<Void, Never>
     }
@@ -74,8 +76,10 @@ public final class HIDPPDevice {
     private var busy = false
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
-    public init(vendorID: Int = MXKeysMini.vendorID, productID: Int = MXKeysMini.productID,
-                softwareID: UInt8 = HIDPP.defaultSoftwareID) {
+    /// `softwareID` (1...15) must differ per process talking to the keyboard:
+    /// `HIDPP.appSoftwareID` for the app, `HIDPP.probeSoftwareID` for fkeys-probe.
+    public init(softwareID: UInt8, vendorID: Int = MXKeysMini.vendorID, productID: Int = MXKeysMini.productID) {
+        precondition((1...15).contains(softwareID), "software ID must be 1...15")
         self.softwareID = softwareID
         manager = IOHIDManagerCreate(kCFAllocatorDefault, IOOptionBits(kIOHIDOptionsTypeNone))
         let matching: [String: Int] = [
@@ -138,16 +142,19 @@ public final class HIDPPDevice {
     // MARK: Requests
 
     /// Sends `function` of `feature` (looked up and cached) and returns the response params.
-    public func request(feature: UInt16, function: UInt8, params: [UInt8] = []) async throws -> [UInt8] {
+    /// `accept` rejects a reply meant for another request (e.g. a different CID); the request keeps waiting.
+    public func request(feature: UInt16, function: UInt8, params: [UInt8] = [],
+                        accept: (([UInt8]) -> Bool)? = nil) async throws -> [UInt8] {
         let index = try await featureIndex(of: feature)
-        return try await request(featureIndex: index, function: function, params: params)
+        return try await request(featureIndex: index, function: function, params: params, accept: accept)
     }
 
     /// Feature index from the root feature, cached until the next disconnect.
     public func featureIndex(of feature: UInt16) async throws -> UInt8 {
         if feature == HIDPPFeature.root { return 0 }
         if let index = featureIndexes[feature] { return index }
-        let response = try await request(featureIndex: 0, function: 0, params: FeatureLookup.request(feature: feature))
+        let response = try await request(featureIndex: 0, function: 0, params: FeatureLookup.request(feature: feature),
+                                         accept: { FeatureLookup(params: $0) != nil })
         guard let lookup = FeatureLookup(params: response) else { throw HIDPPDeviceError.badResponse("getFeature") }
         guard lookup.index != 0 else { throw HIDPPDeviceError.featureNotSupported(feature) }
         featureIndexes[feature] = lookup.index
@@ -158,14 +165,23 @@ public final class HIDPPDevice {
     public func cachedFeatureIndex(of feature: UInt16) -> UInt8? { featureIndexes[feature] }
 
     /// Raw request by feature index. Requests are sent one at a time; timeouts are retried.
-    public func request(featureIndex: UInt8, function: UInt8, params: [UInt8] = []) async throws -> [UInt8] {
+    /// After a timeout, replies to the earlier attempts may still arrive; the channel is kept
+    /// quiet for one timeout so such a late reply cannot be taken as the answer to the next request.
+    public func request(featureIndex: UInt8, function: UInt8, params: [UInt8] = [],
+                        accept: (([UInt8]) -> Bool)? = nil) async throws -> [UInt8] {
         await acquire()
         defer { release() }
         var attempt = 1
         while true {
             do {
-                return try await send(featureIndex: featureIndex, function: function, params: params)
-            } catch HIDPPDeviceError.timeout where attempt < requestAttempts {
+                let response = try await send(featureIndex: featureIndex, function: function, params: params, accept: accept)
+                if attempt > 1 { await drainLateReplies() }
+                return response
+            } catch HIDPPDeviceError.timeout {
+                guard attempt < requestAttempts else {
+                    await drainLateReplies()
+                    throw HIDPPDeviceError.timeout(featureIndex: featureIndex, function: function)
+                }
                 log.info("timeout feature index \(featureIndex) fn \(function), retry \(attempt)")
                 attempt += 1
                 try await Task.sleep(for: .milliseconds(120))
@@ -173,7 +189,13 @@ public final class HIDPPDevice {
         }
     }
 
-    private func send(featureIndex: UInt8, function: UInt8, params: [UInt8]) async throws -> [UInt8] {
+    /// With no request pending every reply is dropped, so waiting discards late replies.
+    private func drainLateReplies() async {
+        try? await Task.sleep(for: requestTimeout)
+    }
+
+    private func send(featureIndex: UInt8, function: UInt8, params: [UInt8],
+                      accept: (([UInt8]) -> Bool)?) async throws -> [UInt8] {
         guard let device else { throw HIDPPDeviceError.notConnected }
         let message = HIDPPMessage(featureIndex: featureIndex, function: function, softwareID: softwareID, params: params)
         let bytes = message.encoded()
@@ -186,7 +208,7 @@ public final class HIDPPDevice {
                 guard !Task.isCancelled else { return }
                 self?.finish(token: token, .failure(HIDPPDeviceError.timeout(featureIndex: featureIndex, function: function)))
             }
-            pending = Pending(token: token, featureIndex: featureIndex, function: function,
+            pending = Pending(token: token, featureIndex: featureIndex, function: function, accept: accept,
                               continuation: continuation, timeoutTask: timeoutTask)
             let result = bytes.withUnsafeBufferPointer { buffer in
                 IOHIDDeviceSetReport(device, kIOHIDReportTypeOutput, CFIndex(bytes[0]), buffer.baseAddress!, buffer.count)
@@ -226,8 +248,10 @@ public final class HIDPPDevice {
         lastOpenError = nil
         self.device = device
         featureIndexes = [:]
+        let buffer = ReportBuffer()
+        reportBuffer = buffer
         let context = Unmanaged.passUnretained(self).toOpaque()
-        IOHIDDeviceRegisterInputReportCallback(device, reportBuffer, 64, { context, result, _, _, _, report, length in
+        IOHIDDeviceRegisterInputReportCallback(device, buffer.pointer, ReportBuffer.size, { context, result, _, _, _, report, length in
             guard let context, result == kIOReturnSuccess else { return }
             let bytes = Array(UnsafeBufferPointer(start: report, count: length))
             let me = Unmanaged<HIDPPDevice>.fromOpaque(context).takeUnretainedValue()
@@ -253,8 +277,11 @@ public final class HIDPPDevice {
     }
 
     private func close(_ device: IOHIDDevice) {
-        IOHIDDeviceRegisterInputReportCallback(device, reportBuffer, 64, nil, nil)
+        if let reportBuffer {
+            IOHIDDeviceRegisterInputReportCallback(device, reportBuffer.pointer, ReportBuffer.size, nil, nil)
+        }
         IOHIDDeviceClose(device, IOOptionBits(kIOHIDOptionsTypeNone))
+        reportBuffer = nil
         self.device = nil
         isConnected = false
         featureIndexes = [:]
@@ -266,8 +293,10 @@ public final class HIDPPDevice {
         if let pending, message.answers(featureIndex: pending.featureIndex, function: pending.function, softwareID: softwareID) {
             if let error = message.error {
                 finish(token: pending.token, .failure(HIDPPDeviceError.device(error.code, featureIndex: error.featureIndex, function: error.function)))
-            } else {
+            } else if pending.accept?(message.params) ?? true {
                 finish(token: pending.token, .success(message.params))
+            } else {
+                log.debug("ignored reply for another request: \(message.description, privacy: .public)")
             }
             return
         }
@@ -275,4 +304,11 @@ public final class HIDPPDevice {
             for handler in notificationHandlers { handler(message) }
         }
     }
+}
+
+/// 64-byte input report buffer handed to IOKit, freed when released.
+private final class ReportBuffer {
+    static let size = 64
+    let pointer = UnsafeMutablePointer<UInt8>.allocate(capacity: ReportBuffer.size)
+    deinit { pointer.deallocate() }
 }

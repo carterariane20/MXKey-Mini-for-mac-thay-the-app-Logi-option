@@ -1,14 +1,6 @@
 // Battery (0x1004 / 0x1000) and backlight (0x1982) helpers on top of HIDPPDevice.
 import FKeysKit
 
-public struct BatteryReading: Sendable {
-    public var percent: Int
-    public var isCharging: Bool
-    /// Human-readable charging state, e.g. "discharging".
-    public var state: String
-    public var feature: UInt16
-}
-
 extension HIDPPDevice {
     /// Root ping: HID++ protocol version.
     public func protocolVersion() async throws -> ProtocolVersion {
@@ -30,19 +22,16 @@ extension HIDPPDevice {
         return features
     }
 
-    /// Unified battery if present, else BATTERY_STATUS.
-    public func battery() async throws -> BatteryReading {
+    /// Unified battery (0x1004 getStatus) if present, else BATTERY_STATUS (0x1000 getBatteryLevelStatus).
+    public func battery() async throws -> (status: BatteryStatus, feature: UInt16) {
         do {
             let response = try await request(feature: HIDPPFeature.unifiedBattery, function: 1)
             guard let status = UnifiedBatteryStatus(params: response) else { throw HIDPPDeviceError.badResponse("getStatus") }
-            let state = status.charging.map { "\($0)" } ?? "status \(status.chargingRaw)"
-            return BatteryReading(percent: Int(status.percent), isCharging: status.isCharging, state: state,
-                                  feature: HIDPPFeature.unifiedBattery)
+            return (status.batteryStatus, HIDPPFeature.unifiedBattery)
         } catch HIDPPDeviceError.featureNotSupported {
             let response = try await request(feature: HIDPPFeature.batteryStatus, function: 0)
             guard let status = BatteryLevelStatus(params: response) else { throw HIDPPDeviceError.badResponse("getBatteryLevelStatus") }
-            return BatteryReading(percent: Int(status.percent), isCharging: status.isCharging,
-                                  state: "status \(status.status)", feature: HIDPPFeature.batteryStatus)
+            return (status.batteryStatus, HIDPPFeature.batteryStatus)
         }
     }
 
@@ -58,9 +47,8 @@ extension HIDPPDevice {
         return info
     }
 
-    /// Sets a permanent manual backlight level (0..<levelCount), keeping the other settings.
-    public func setBacklightLevel(_ level: UInt8) async throws {
-        let config = try await backlightConfig()
-        _ = try await request(feature: HIDPPFeature.backlight2, function: 1, params: config.setLevelRequest(level))
+    /// setBacklightConfig with `config.setRequest()` (permanent manual mode, all else as given).
+    public func writeBacklightConfig(_ config: BacklightConfig) async throws {
+        _ = try await request(feature: HIDPPFeature.backlight2, function: 1, params: config.setRequest())
     }
 }

@@ -110,6 +110,12 @@ private func report(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0, c
     #expect(caps.isRechargeable && caps.hasStateOfCharge)
     let legacy = try #require(BatteryLevelStatus(params: [0x32, 0x1E, 0x01]))
     #expect(legacy.percent == 50 && legacy.isCharging)
+    #expect(status.batteryStatus == BatteryStatus(percent: 35, charging: .discharging))
+    #expect(!status.batteryStatus.isCharging)
+    #expect(UnifiedBatteryStatus(params: [0x64, 0x08, 0x03, 0x01])?.batteryStatus.isCharging == true)
+    #expect(UnifiedBatteryStatus(params: [0x10, 0x02, 0x06, 0x01])?.batteryStatus.charging == .error)
+    #expect(legacy.batteryStatus == BatteryStatus(percent: 50, charging: .charging))
+    #expect(BatteryLevelStatus(params: [0x05, 0x00, 0x06])?.batteryStatus.isCharging == false)
 }
 
 @Test func parsesBacklightFromDevice() throws {
@@ -119,20 +125,62 @@ private func report(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0, c
     #expect(config.enabled == 1 && config.mode == 3 && config.modeName == "permanentManual")
     #expect(config.supported == 0x3D && config.effects == 1 && config.level == 1)
     #expect(config.durations == [3, 3, 3, 0])
+    // Unchanged config writes back as read (effect 0xFF = keep).
+    #expect(config.setRequest() == [0x01, 0x1D, 0xFF, 0x01, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0x00, 0x00])
     // setBacklightConfig params verified on the device (level 3, read back as 3).
-    #expect(config.setLevelRequest(3) == [0x01, 0x1D, 0xFF, 0x03, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0x00, 0x00])
+    var level3 = config
+    level3.level = 3
+    #expect(level3.setRequest() == [0x01, 0x1D, 0xFF, 0x03, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0x00, 0x00])
     // Durations are written back exactly as read.
     var custom = config
     custom.durationBytes = [0x0C, 0x00, 0x3C, 0x00, 0x2C, 0x01, 0x05, 0x00]
-    #expect(Array(custom.setLevelRequest(0).suffix(8)) == custom.durationBytes)
-    // Automatic mode is switched to permanent manual when a level is set.
+    #expect(Array(custom.setRequest().suffix(8)) == custom.durationBytes)
+    // Other modes become permanent manual; unknown option bits 5-7 are kept.
     var automatic = config
-    automatic.options = 0x0D
-    #expect(automatic.setLevelRequest(2)[1] == 0x1D)
+    automatic.options = 0xED
+    #expect(automatic.setRequest()[1] == 0xFD)
     let info = try #require(BacklightInfo(params: [0x08, 0x01, 0x05, 0x00, 0x03, 0x00, 0x06, 0x00, 0x3C, 0x00]))
     #expect(info.levelCount == 8 && info.currentLevel == 1 && info.status == 5 && info.effect == 0)
     #expect(BacklightConfig(params: [0x01, 0x1D]) == nil)
     #expect(BacklightInfo(params: [0x08]) == nil)
+}
+
+@Test func backlightPowerSaveEnabledAndDuration() throws {
+    let raw: [UInt8] = [0x01, 0x1D, 0x3D, 0x01, 0x00, 0x01, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0, 0, 0, 0]
+    var config = try #require(BacklightConfig(params: raw))
+    #expect(config.powerSave && config.isEnabled && config.litDurationSeconds == 15)
+    // Verified on the device: power save off writes options 0x19 and reads back 0x19.
+    config.powerSave = false
+    #expect(config.setRequest() == [0x01, 0x19, 0xFF, 0x01, 0x03, 0x00, 0x03, 0x00, 0x03, 0x00, 0x00, 0x00])
+    config.powerSave = true
+    #expect(config.options == 0x1D)
+    config.isEnabled = false
+    #expect(config.setRequest()[0] == 0x00)
+
+    // Verified on the device: 30 s -> 06 00 for the first three durations, 4th kept.
+    var duration = try #require(BacklightConfig(params: raw))
+    duration.durationBytes[6] = 0x07
+    duration.setLitDuration(seconds: 30)
+    #expect(duration.durationBytes == [0x06, 0x00, 0x06, 0x00, 0x06, 0x00, 0x07, 0x00])
+    #expect(duration.litDurationSeconds == 30)
+    duration.setLitDuration(seconds: 1)
+    #expect(duration.durations.prefix(3) == [1, 1, 1])
+    duration.setLitDuration(seconds: 3600)
+    #expect(duration.durations.prefix(3) == [360, 360, 360] && duration.durationBytes[0...1] == [0x68, 0x01])
+    duration.setLitDuration(seconds: 62)
+    #expect(duration.litDurationSeconds == 60)
+}
+
+@Test func parsesFnInversionFromDevice() throws {
+    // fn0 [0xFF] on the MX Keys Mini: host 0, inverted (media keys by default).
+    let state = try #require(FnInversionState(params: [0x00, 0x01, 0x01, 0x01]))
+    #expect(state.hostIndex == 0 && state.isInverted)
+    // After fn1 [FF 00] the device read back 00 00 01 01.
+    #expect(FnInversionState(params: [0x00, 0x00, 0x01, 0x01])?.isInverted == false)
+    #expect(FnInversionState.readRequest == [0xFF])
+    #expect(FnInversionState.setRequest(inverted: false) == [0xFF, 0x00])
+    #expect(FnInversionState.setRequest(inverted: true) == [0xFF, 0x01])
+    #expect(FnInversionState(params: [0x00]) == nil)
 }
 
 @Test func hexFormatting() {

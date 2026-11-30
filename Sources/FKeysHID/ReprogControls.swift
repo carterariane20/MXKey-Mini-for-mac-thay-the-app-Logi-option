@@ -53,7 +53,8 @@ public final class ReprogControls {
 
     public func reporting(cid: UInt16) async throws -> ControlReporting {
         let response = try await device.request(feature: HIDPPFeature.reprogControlsV4, function: 2,
-                                                params: ControlReporting.getRequest(cid: cid))
+                                                params: ControlReporting.getRequest(cid: cid),
+                                                accept: { ControlReporting(params: $0)?.cid == cid })
         guard let reporting = ControlReporting(params: response), reporting.cid == cid else {
             throw HIDPPDeviceError.badResponse("getCidReporting \(cid)")
         }
@@ -61,16 +62,35 @@ public final class ReprogControls {
     }
 
     /// Temporarily diverts (or restores) a key; the device drops temporary diverts on reconnect.
-    public func setDivert(cid: UInt16, on: Bool, remap: UInt16 = 0) async throws {
+    /// `remap` defaults to the CID itself (not remapped), as Options+ writes it.
+    public func setDivert(cid: UInt16, on: Bool, remap: UInt16? = nil) async throws {
         let response = try await device.request(feature: HIDPPFeature.reprogControlsV4, function: 3,
-                                                params: ControlReporting.setDivertRequest(cid: cid, divert: on, remap: remap))
+                                                params: ControlReporting.setDivertRequest(cid: cid, divert: on, remap: remap ?? cid),
+                                                accept: { ControlReporting(params: $0)?.cid == cid })
         guard ControlReporting(params: response)?.cid == cid else { throw HIDPPDeviceError.badResponse("setCidReporting \(cid)") }
         if on { divertedCIDs.insert(cid) } else { divertedCIDs.remove(cid) }
     }
 
     /// Diverts again every CID diverted before a disconnect (done automatically on connect).
+    /// A CID that fails is retried once after 300 ms; the others are diverted regardless.
+    /// Throws the last error if any CID still failed.
     public func reapplyDiverts() async throws {
-        for cid in divertedCIDs.sorted() { try await setDivert(cid: cid, on: true) }
+        var failed: [UInt16] = []
+        var lastError: (any Error)?
+        for cid in divertedCIDs.sorted() {
+            do { try await setDivert(cid: cid, on: true) } catch {
+                log.error("re-divert \(cid) failed: \(String(describing: error), privacy: .public)")
+                failed.append(cid)
+            }
+        }
+        if !failed.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
+        for cid in failed {
+            do { try await setDivert(cid: cid, on: true) } catch {
+                log.error("re-divert \(cid) failed again: \(String(describing: error), privacy: .public)")
+                lastError = error
+            }
+        }
+        if let lastError { throw lastError }
     }
 
     /// Releases keys still held (done automatically on disconnect so no key stays down).

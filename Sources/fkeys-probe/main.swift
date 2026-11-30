@@ -1,7 +1,11 @@
 // fkeys-probe: inspects the MX Keys Mini over HID++ 2.0.
-//   fkeys-probe                         features, controls, battery, backlight
-//   fkeys-probe --listen <s> [cid,...]  divert keys, print DOWN/UP, un-divert on exit
+//   fkeys-probe                         features, controls, battery, backlight, fn inversion
+//   fkeys-probe --listen <s> [cid,...]  divert keys, print DOWN/UP, restore diverts on exit
 //   fkeys-probe --backlight <0-7>       set the backlight level and read it back
+//   fkeys-probe --backlight-info        raw + decoded backlight config and info
+//   fkeys-probe --battery               battery status
+//   fkeys-probe --fnlock on|off|status  on: top row = F1...F12, off: top row = media keys
+//   fkeys-probe --verify-writes         write level / power save / duration / fn lock, read back, restore exactly
 import Foundation
 import FKeysKit
 import FKeysHID
@@ -13,8 +17,9 @@ func fail(_ message: String) -> Never {
 
 func hexList(_ bytes: [UInt8]) -> String { bytes.map(hex2).joined(separator: " ") }
 
+let usage = "usage: fkeys-probe [--listen <seconds> [cid,...]] [--backlight <0-7>] [--backlight-info] [--battery] [--fnlock on|off|status] [--verify-writes]"
 let arguments = Array(CommandLine.arguments.dropFirst())
-let device = HIDPPDevice()
+let device = HIDPPDevice(softwareID: HIDPP.probeSoftwareID)
 device.start()
 
 let connectDeadline = Date().addingTimeInterval(5)
@@ -53,102 +58,205 @@ func describe(_ info: ControlInfo) -> String {
     }
 
     print("\nBattery:")
+    try await printBattery()
+
+    print("\nBacklight (0x1982):")
+    try await printBacklight()
+
+    print("\nFn inversion:")
+    for feature: UInt16 in [0x40A0, 0x40A2] {
+        do {
+            let reply = try await device.request(feature: feature, function: 0)
+            print("  0x\(hex4(feature)) \(HIDPPFeature.name(feature) ?? "?"): present, fn0 raw \(hexList(Array(reply.prefix(4))))")
+        } catch HIDPPDeviceError.featureNotSupported {
+            print("  0x\(hex4(feature)) \(HIDPPFeature.name(feature) ?? "?"): not present")
+        }
+    }
+    try await printFnLock()
+}
+
+@MainActor func printBattery() async throws {
     do {
         let caps = try await device.request(feature: HIDPPFeature.unifiedBattery, function: 0)
         print("  0x1004 getCapabilities raw: \(hexList(Array(caps.prefix(4))))")
         let status = try await device.request(feature: HIDPPFeature.unifiedBattery, function: 1)
         print("  0x1004 getStatus raw: \(hexList(Array(status.prefix(4))))")
-    } catch {
-        print("  0x1004: \(error)")
+    } catch HIDPPDeviceError.featureNotSupported {
+        print("  0x1004 not present")
     }
-    let battery = try await device.battery()
-    print("  \(battery.percent)% charging=\(battery.isCharging) state=\(battery.state) (feature 0x\(hex4(battery.feature)))")
-
-    print("\nBacklight (0x1982):")
-    try await printBacklight()
-
-    print("\nFn inversion (read only):")
-    for feature: UInt16 in [0x40A0, 0x40A2, 0x40A3] {
-        let name = HIDPPFeature.name(feature) ?? "?"
-        do {
-            // 0x40A3 (K375s) takes a 0xFF host prefix like Solaar does; the others take no params.
-            let params: [UInt8] = feature == 0x40A3 ? [0xFF] : []
-            let reply = try await device.request(feature: feature, function: 0, params: params)
-            print("  0x\(hex4(feature)) \(name): present, fn0 raw \(hexList(Array(reply.prefix(4)))) (layout unverified; K375s: byte1 likely fn-inversion state)")
-        } catch HIDPPDeviceError.featureNotSupported {
-            print("  0x\(hex4(feature)) \(name): not present")
-        }
-    }
+    let (battery, feature) = try await device.battery()
+    print("  \(battery.percent)% \(battery.charging) isCharging=\(battery.isCharging) (feature 0x\(hex4(feature)))")
 }
 
 /// Raw and decoded getBacklightConfig / getBacklightInfo; returns the raw config.
-@MainActor @discardableResult func printBacklight() async throws -> [UInt8] {
+@MainActor @discardableResult func printBacklight(_ indent: String = "  ") async throws -> [UInt8] {
     let configRaw = try await device.request(feature: HIDPPFeature.backlight2, function: 0)
     let infoRaw = try await device.request(feature: HIDPPFeature.backlight2, function: 2)
-    print("  getBacklightConfig raw: \(hexList(configRaw))")
-    print("  getBacklightInfo raw:   \(hexList(infoRaw))")
+    print("\(indent)getBacklightConfig raw: \(hexList(configRaw))")
+    print("\(indent)getBacklightInfo raw:   \(hexList(infoRaw))")
     guard let config = BacklightConfig(params: configRaw), let info = BacklightInfo(params: infoRaw) else {
         throw HIDPPDeviceError.badResponse("backlight")
     }
-    let optionBits = (0..<8).filter { config.options & (1 << $0) != 0 }.map(String.init).joined(separator: ",")
     let seconds = config.durations.map { "\(Int($0) * 5)s" }.joined(separator: " / ")
-    print("  config: enabled \(config.enabled), options 0x\(hex2(config.options)) (bits \(optionBits); bits 3-4 mode = \(config.mode) \(config.modeName); pwrSave bit position unverified), supported 0x\(hex2(config.supported)), effects 0x\(hex4(config.effects)), level \(config.level)")
-    print("  durations (hands out / hands in / powered / 4th): \(seconds)")
-    print("  info: nbLevels \(info.levelCount), current level \(info.currentLevel), status 0x\(hex2(info.status)), effect \(info.effect)")
+    print("\(indent)config: enabled \(config.enabled), options 0x\(hex2(config.options)) (mode \(config.mode) \(config.modeName), powerSave \(config.powerSave)), supported 0x\(hex2(config.supported)), effects 0x\(hex4(config.effects)), level \(config.level)")
+    print("\(indent)durations (hands out / hands in / powered / 4th): \(seconds)")
+    print("\(indent)info: nbLevels \(info.levelCount), current level \(info.currentLevel), status 0x\(hex2(info.status)), effect \(info.effect)")
     return configRaw
 }
 
-@MainActor func setBacklight(_ level: UInt8) async throws {
-    let info = try await device.backlightInfo()
-    guard level < info.levelCount else { fail("level must be 0...\(Int(info.levelCount) - 1)") }
+@MainActor @discardableResult func printFnLock() async throws -> FnInversionState? {
+    do {
+        let raw = try await device.request(feature: HIDPPFeature.fnInversionK375s, function: 0, params: FnInversionState.readRequest)
+        guard let state = FnInversionState(params: raw) else { throw HIDPPDeviceError.badResponse("getFnInversion") }
+        let meaning = state.isInverted ? "top row = media keys, Fn+key = F1...F12 (fn lock off)" : "top row = F1...F12 (fn lock on)"
+        print("  0x40A3 K375S_FN_INVERSION fn0 raw \(hexList(Array(raw.prefix(4)))): inverted \(state.isInverted), \(meaning)")
+        return state
+    } catch HIDPPDeviceError.featureNotSupported {
+        print("  0x40A3 K375S_FN_INVERSION: not present")
+        return nil
+    }
+}
+
+@MainActor func setBacklight(_ level: Int) async throws {
+    let backlight = Backlight(device: device)
+    try await backlight.info()
+    guard (0..<backlight.levelCount).contains(level) else { fail("level must be 0...\(backlight.levelCount - 1)") }
     print("before:")
-    let config = try await device.backlightConfig()
     try await printBacklight()
-    print("  setBacklightConfig params: \(hexList(config.setLevelRequest(level)))")
-    try await device.setBacklightLevel(level)
+    var config = try await backlight.config()
+    config.level = UInt8(level)
+    print("  setBacklightConfig params: \(hexList(config.setRequest()))")
+    try await backlight.setLevel(level)
     print("after:")
     try await printBacklight()
+}
+
+@MainActor func setFnLock(_ on: Bool) async throws {
+    print("before:")
+    try await printFnLock()
+    try await FnLock(device: device).setInverted(!on)
+    print("after:")
+    try await printFnLock()
+}
+
+/// Each write: raw before, write, raw after, restore the original config exactly, compare raw.
+@MainActor func verifyWrites() async throws {
+    let backlight = Backlight(device: device)
+    backlight.onLevelChanged = { level, count in print("    event: backlight level \(level) of \(count)") }
+    try await backlight.info()
+    let originalRaw = try await device.request(feature: HIDPPFeature.backlight2, function: 0)
+    guard let original = BacklightConfig(params: originalRaw) else { throw HIDPPDeviceError.badResponse("backlight") }
+
+    let steps: [(String, (inout BacklightConfig) -> Void)] = [
+        ("level 3", { $0.level = 3 }),
+        ("powerSave \(!original.powerSave)", { $0.powerSave = !original.powerSave }),
+        ("lit duration 30 s", { $0.setLitDuration(seconds: 30) }),
+        ("enabled \(!original.isEnabled)", { $0.isEnabled = !original.isEnabled }),
+    ]
+    var failures = 0
+    for (name, change) in steps {
+        print("\n[\(name)]")
+        print("  before: \(hexList(originalRaw))")
+        do {
+            let written = try await backlight.modify(change)
+            print("  wrote:  \(hexList(written.setRequest()))")
+            try await Task.sleep(for: .milliseconds(200))
+            print("  after:  \(hexList(try await device.request(feature: HIDPPFeature.backlight2, function: 0)))")
+        } catch {
+            failures += 1
+            print("  write failed: \(error)")
+        }
+        try await device.writeBacklightConfig(original)
+        try await Task.sleep(for: .milliseconds(200))
+        let restored = try await device.request(feature: HIDPPFeature.backlight2, function: 0)
+        let equal = restored == originalRaw
+        if !equal { failures += 1 }
+        print("  restored: \(hexList(restored)) \(equal ? "== original" : "!= ORIGINAL")")
+    }
+
+    print("\n[fn lock toggle]")
+    let fnLock = FnLock(device: device)
+    let fnRaw = try await device.request(feature: HIDPPFeature.fnInversionK375s, function: 0, params: FnInversionState.readRequest)
+    guard let fnOriginal = FnInversionState(params: fnRaw) else { throw HIDPPDeviceError.badResponse("getFnInversion") }
+    print("  before: \(hexList(Array(fnRaw.prefix(4))))")
+    do {
+        try await fnLock.setInverted(!fnOriginal.isInverted)
+        let after = try await device.request(feature: HIDPPFeature.fnInversionK375s, function: 0, params: FnInversionState.readRequest)
+        print("  wrote:  \(hexList(FnInversionState.setRequest(inverted: !fnOriginal.isInverted)))")
+        print("  after:  \(hexList(Array(after.prefix(4))))")
+    } catch {
+        failures += 1
+        print("  write failed: \(error)")
+    }
+    try await fnLock.setInverted(fnOriginal.isInverted)
+    let fnRestored = try await device.request(feature: HIDPPFeature.fnInversionK375s, function: 0, params: FnInversionState.readRequest)
+    let fnEqual = fnRestored == fnRaw
+    if !fnEqual { failures += 1 }
+    print("  restored: \(hexList(Array(fnRestored.prefix(4)))) \(fnEqual ? "== original" : "!= ORIGINAL")")
+    if failures > 0 { throw HIDPPDeviceError.badResponse("\(failures) check(s) failed") }
 }
 
 var interrupted = false
 
 @MainActor func listen(seconds: Double, cids: [UInt16]) async throws {
+    // Signals first, so Ctrl-C / SIGTERM during setup still ends in the restore below.
+    var signalSources: [any DispatchSourceSignal] = []
+    for sig in [SIGINT, SIGTERM] {
+        signal(sig, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+        source.setEventHandler { MainActor.assumeIsolated { interrupted = true } }
+        source.resume()
+        signalSources.append(source)
+    }
+    defer { signalSources.forEach { $0.cancel() } }
+
     let reprog = ReprogControls(device: device)
     let start = Date()
     reprog.onKey = { cid, isDown in
         let label = MXKeysMini.keys.first { $0.cid == cid }?.label ?? ""
         print(String(format: "[%7.3fs] ", Date().timeIntervalSince(start)) + "\(isDown ? "DOWN" : "UP  ") \(cid) \(label)")
     }
-    let controls = try await reprog.listControls()
-    // Original divert state: Options+ may already divert some keys; leave those as they were.
-    var diverted: [(cid: UInt16, wasDiverted: Bool, remap: UInt16)] = []
-    for cid in cids {
-        guard let info = controls.first(where: { $0.cid == cid }) else { print("cid \(cid): not on this device"); continue }
-        guard info.isDivertable else { print("cid \(cid): not divertable"); continue }
-        let before = try await reprog.reporting(cid: cid)
-        try await reprog.setDivert(cid: cid, on: true, remap: before.remap)
-        let after = try await reprog.reporting(cid: cid)
-        print("cid \(cid): divert on (flags 0x\(hex2(before.flags)) -> 0x\(hex2(after.flags)))")
-        diverted.append((cid, before.isDiverted, before.remap))
+    // Original divert state: another app may already divert some keys; leave those as they were.
+    var originals: [ControlReporting] = []
+    var setupError: (any Error)?
+    do {
+        let controls = try await reprog.listControls()
+        for cid in cids where !interrupted {
+            guard let info = controls.first(where: { $0.cid == cid }) else { print("cid \(cid): not on this device"); continue }
+            guard info.isDivertable else { print("cid \(cid): not divertable"); continue }
+            let before = try await reprog.reporting(cid: cid)
+            originals.append(before)
+            try await reprog.setDivert(cid: cid, on: true, remap: before.remap)
+            let after = try await reprog.reporting(cid: cid)
+            print("cid \(cid): divert on (flags 0x\(hex2(before.flags)) -> 0x\(hex2(after.flags)))")
+        }
+    } catch {
+        setupError = error
+        print("setup failed: \(error)")
     }
 
-    signal(SIGINT, SIG_IGN)
-    let sigint = DispatchSource.makeSignalSource(signal: SIGINT, queue: .main)
-    sigint.setEventHandler { MainActor.assumeIsolated { interrupted = true } }
-    sigint.resume()
-    print("listening \(seconds)s, press diverted keys (Ctrl-C to stop)")
-    let end = Date().addingTimeInterval(seconds)
-    while Date() < end, !interrupted, device.isConnected {
-        try await Task.sleep(for: .milliseconds(50))
+    if setupError == nil, !interrupted {
+        print("listening \(seconds)s, press diverted keys (Ctrl-C to stop)")
+        let end = Date().addingTimeInterval(seconds)
+        while Date() < end, !interrupted, device.isConnected {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
-    sigint.cancel()
 
-    for (cid, wasDiverted, remap) in diverted {
-        try await reprog.setDivert(cid: cid, on: wasDiverted, remap: remap)
-        let after = try await reprog.reporting(cid: cid)
-        let action = wasDiverted ? "restored to diverted (was diverted before, e.g. by Options+)" : "divert off"
-        print("cid \(cid): \(action), reporting flags 0x\(hex2(after.flags)) diverted=\(after.isDiverted) remap \(after.remap)")
+    var restoreFailures = 0
+    for original in originals {
+        do {
+            try await reprog.setDivert(cid: original.cid, on: original.isDiverted, remap: original.remap)
+            let after = try await reprog.reporting(cid: original.cid)
+            let action = original.isDiverted ? "restored to diverted (was diverted before)" : "divert off"
+            print("cid \(original.cid): \(action), reporting flags 0x\(hex2(after.flags)) diverted=\(after.isDiverted) remap \(after.remap)")
+        } catch {
+            restoreFailures += 1
+            print("cid \(original.cid): RESTORE FAILED: \(error)")
+        }
     }
+    if let setupError { throw setupError }
+    if restoreFailures > 0 { throw HIDPPDeviceError.badResponse("\(restoreFailures) CID(s) not restored") }
 }
 
 do {
@@ -156,8 +264,21 @@ do {
     case nil:
         try await probe()
     case "--backlight":
-        guard arguments.count == 2, let level = UInt8(arguments[1]) else { fail("usage: --backlight <0-7>") }
+        guard arguments.count == 2, let level = Int(arguments[1]) else { fail("usage: --backlight <0-7>") }
         try await setBacklight(level)
+    case "--backlight-info":
+        try await printBacklight()
+    case "--battery":
+        try await printBattery()
+    case "--fnlock":
+        switch arguments.dropFirst().first {
+        case "on": try await setFnLock(true)
+        case "off": try await setFnLock(false)
+        case "status": try await printFnLock()
+        default: fail("usage: --fnlock on|off|status")
+        }
+    case "--verify-writes":
+        try await verifyWrites()
     case "--listen":
         guard arguments.count >= 2, let seconds = Double(arguments[1]) else { fail("usage: --listen <seconds> [cid,cid,...]") }
         let cids = arguments.count > 2
@@ -165,7 +286,7 @@ do {
             : [226, 227, 229, 231, 232, 233, 259, 264, 266, 284, 285]
         try await listen(seconds: seconds, cids: cids)
     default:
-        fail("usage: fkeys-probe [--listen <seconds> [cid,...]] [--backlight <0-7>]")
+        fail(usage)
     }
 } catch {
     device.stop()
