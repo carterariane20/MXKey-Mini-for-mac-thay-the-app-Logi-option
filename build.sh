@@ -28,6 +28,11 @@ fi
 app="/Applications/MXKey Mini.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+icon="$here/Resources/AppIcon.icns"
+if [[ "$here/Icon/AppIcon.svg" -nt "$icon" ]]; then
+  swift "$here/tools/make_icon.swift" >/dev/null
+fi
+[[ -f "$icon" ]] && cp "$icon" "$app/Contents/Resources/AppIcon.icns"
 cp "$bin" "$app/Contents/MacOS/$name"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 xattr -cr "$app"
