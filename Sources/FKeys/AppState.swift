@@ -1,0 +1,166 @@
+import ApplicationServices
+import FKeysKit
+import Foundation
+import Observation
+import OSLog
+import ServiceManagement
+
+private let log = Logger(subsystem: "com.huytam.fkeys", category: "state")
+
+/// Everything the UI shows. The device layer writes the plain properties;
+/// the UI calls the `set…` methods, which update optimistically and notify the intent closures.
+@MainActor @Observable
+final class AppState {
+    // MARK: Connection
+    var isConnected = false
+    var deviceName = "MX Keys Mini"
+
+    // MARK: Battery
+    var batteryPercent: Int?
+    var isCharging = false
+    var lowBatteryThreshold: Int {
+        didSet { defaults.set(lowBatteryThreshold, forKey: Keys.lowBattery) }
+    }
+    var showBatteryPercentInMenuBar: Bool {
+        didSet { defaults.set(showBatteryPercentInMenuBar, forKey: Keys.showPercent) }
+    }
+
+    // MARK: Keys
+    var keyMap: KeyMap {
+        didSet { KeyMapStore(defaults: defaults).save(keyMap) }
+    }
+    /// nil = unknown (not read from the keyboard yet).
+    var fnLock: Bool?
+
+    // MARK: Backlight
+    var backlightEnabled = false
+    var backlightLevel = 0
+    var backlightLevelCount = 8
+    /// Turn the backlight off below `lowBatteryThreshold`.
+    var backlightPowerSave: Bool {
+        didSet { defaults.set(backlightPowerSave, forKey: Keys.powerSave) }
+    }
+    /// How long the keys stay lit after hands move away.
+    var backlightLitSeconds = 30
+
+    /// Allowed values for `backlightLitSeconds`, in seconds.
+    static let litSecondsSteps = [5, 10, 15, 30, 60, 120, 300, 600, 1800]
+
+    // MARK: App
+    var capsLockHUDEnabled: Bool {
+        didSet { defaults.set(capsLockHUDEnabled, forKey: Keys.capsHUD) }
+    }
+    private(set) var launchAtLogin = false
+    /// Set when login-item registration failed or needs approval in System Settings.
+    private(set) var launchAtLoginMessage: String?
+    private(set) var launchAtLoginNeedsApproval = false
+    var hasAccessibility = false
+    var hasInputMonitoring = false
+
+    // MARK: Intents (wired by the main session)
+    var onSetKeyMap: ((KeyMap) -> Void)?
+    var onSetFnLock: ((Bool) -> Void)?
+    var onSetBacklightEnabled: ((Bool) -> Void)?
+    var onSetBacklightLevel: ((Int) -> Void)?
+    var onSetBacklightPowerSave: ((Bool) -> Void)?
+    var onSetBacklightLitSeconds: ((Int) -> Void)?
+
+    @ObservationIgnored private let defaults: UserDefaults
+
+    private enum Keys {
+        static let lowBattery = "lowBatteryThreshold"
+        static let showPercent = "showBatteryPercentInMenuBar"
+        static let powerSave = "backlightPowerSave"
+        static let capsHUD = "capsLockHUDEnabled"
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        lowBatteryThreshold = defaults.object(forKey: Keys.lowBattery) as? Int ?? 20
+        showBatteryPercentInMenuBar = defaults.object(forKey: Keys.showPercent) as? Bool ?? true
+        backlightPowerSave = defaults.object(forKey: Keys.powerSave) as? Bool ?? true
+        capsLockHUDEnabled = defaults.object(forKey: Keys.capsHUD) as? Bool ?? true
+        keyMap = KeyMapStore(defaults: defaults).load()
+        refreshLaunchAtLogin()
+        refreshPermissions()
+    }
+
+    /// Fake connected keyboard for screenshots (`FKEYS_SAMPLE=1`).
+    func applySampleData() {
+        isConnected = true
+        batteryPercent = 35
+        isCharging = false
+        backlightEnabled = true
+        backlightLevel = 3
+        fnLock = false
+        hasAccessibility = true
+        hasInputMonitoring = true
+    }
+
+    // MARK: Intents from the UI
+
+    func setAction(_ action: KeyAction, for cid: UInt16) {
+        keyMap.set(action, for: cid)
+        onSetKeyMap?(keyMap)
+    }
+
+    func resetKeyMap() {
+        keyMap.resetToDefaults()
+        onSetKeyMap?(keyMap)
+    }
+
+    func setFnLock(_ on: Bool) {
+        fnLock = on
+        onSetFnLock?(on)
+    }
+
+    func setBacklightEnabled(_ on: Bool) {
+        backlightEnabled = on
+        onSetBacklightEnabled?(on)
+    }
+
+    func setBacklightLevel(_ level: Int) {
+        let clamped = min(max(level, 0), backlightLevelCount - 1)
+        backlightLevel = clamped
+        onSetBacklightLevel?(clamped)
+    }
+
+    func setBacklightPowerSave(_ on: Bool) {
+        backlightPowerSave = on
+        onSetBacklightPowerSave?(on)
+    }
+
+    func setBacklightLitSeconds(_ seconds: Int) {
+        backlightLitSeconds = seconds
+        onSetBacklightLitSeconds?(seconds)
+    }
+
+    // MARK: System state
+
+    func setLaunchAtLogin(_ on: Bool) {
+        launchAtLoginMessage = nil
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
+            launchAtLoginMessage = "Không thể đổi mục mở khi đăng nhập: \(error.localizedDescription)"
+        }
+        refreshLaunchAtLogin()
+    }
+
+    func refreshLaunchAtLogin() {
+        let status = SMAppService.mainApp.status
+        launchAtLogin = status == .enabled
+        launchAtLoginNeedsApproval = status == .requiresApproval
+        if launchAtLoginNeedsApproval {
+            launchAtLoginMessage = "Cần bật FKeys trong Cài đặt hệ thống > Chung > Mục đăng nhập."
+        } else if launchAtLoginMessage?.hasPrefix("Cần bật") == true {
+            launchAtLoginMessage = nil
+        }
+    }
+
+    func refreshPermissions() {
+        hasAccessibility = AXIsProcessTrusted()
+        hasInputMonitoring = CGPreflightListenEventAccess()
+    }
+}

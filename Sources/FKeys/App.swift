@@ -1,12 +1,114 @@
-import SwiftUI
+import AppKit
 import FKeysKit
+import OSLog
+import SwiftUI
+
+private let log = Logger(subsystem: "com.huytam.fkeys", category: "app")
 
 @main
 struct FKeysApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+
     var body: some Scene {
-        MenuBarExtra("FKeys", systemImage: "keyboard") {
-            Button("Quit FKeys") { NSApplication.shared.terminate(nil) }
-                .keyboardShortcut("q")
+        MenuBarExtra {
+            MenuBarContent()
+                .environment(delegate.state)
+        } label: {
+            MenuBarLabel()
+                .environment(delegate.state)
         }
+        .menuBarExtraStyle(.menu)
+
+        Settings {
+            SettingsView()
+                .environment(delegate.state)
+        }
+        .windowResizability(.contentSize)
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let state = AppState()
+    let capsLockHUD = CapsLockHUD()
+    let levelHUD = LevelHUD()
+
+    private var environment: [String: String] { ProcessInfo.processInfo.environment }
+
+    override init() {
+        super.init()
+        if environment["FKEYS_SAMPLE"] == "1" || environment["FKEYS_SNAPSHOT"] != nil {
+            state.applySampleData()
+        }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        if let dir = environment["FKEYS_SNAPSHOT"] {
+            renderSnapshots(to: URL(fileURLWithPath: dir, isDirectory: true))
+            NSApp.terminate(nil)
+            return
+        }
+
+        NSApp.setActivationPolicy(.accessory)
+
+        capsLockHUD.isEnabled = state.capsLockHUDEnabled
+        capsLockHUD.start()
+        trackCapsLockSetting()
+        CapsLockHUD.demoIfRequested()
+
+        if environment["FKEYS_OPEN_SETTINGS"] == "1" {
+            // MenuBarLabel owns `openSettings` and listens for this.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(600))
+                NotificationCenter.default.post(name: .fkeysOpenSettings, object: nil)
+            }
+        }
+
+        // MARK: Device wiring (main session)
+        // Connect the device layer here: write the plain properties of `state`
+        // (isConnected, batteryPercent, backlightLevel, ...), assign the `state.onSet…`
+        // closures, and call `levelHUD.show(level:)` when the backlight level changes.
+    }
+
+    /// Keeps `capsLockHUD.isEnabled` in step with the Settings toggle.
+    private func trackCapsLockSetting() {
+        withObservationTracking {
+            _ = state.capsLockHUDEnabled
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.capsLockHUD.isEnabled = self.state.capsLockHUDEnabled
+                self.trackCapsLockSetting()
+            }
+        }
+    }
+
+    // MARK: Snapshots
+
+    private func renderSnapshots(to dir: URL) {
+        for dark in [false, true] {
+            let mode = dark ? "dark" : "light"
+            for tab in SettingsTab.allCases {
+                let view = SettingsTabContent(tab: tab)
+                    .environment(state)
+                    .frame(width: 560)
+                    .background(Color(nsColor: .windowBackgroundColor))
+                SnapshotRenderer.render(view, dark: dark,
+                                        to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(mode).png"))
+            }
+            let menu = MenuPreview()
+                .environment(state)
+                .padding(20)
+                .background(Color(nsColor: .windowBackgroundColor))
+            SnapshotRenderer.render(menu, dark: dark, to: dir.appendingPathComponent("menu-\(mode).png"))
+            let label = MenuBarLabel()
+                .environment(state)
+                .padding(8)
+                .background(Color(nsColor: .windowBackgroundColor))
+            SnapshotRenderer.render(label, dark: dark, to: dir.appendingPathComponent("menubar-\(mode).png"))
+            LevelHUD.renderSnapshot(level: state.backlightLevel, count: state.backlightLevelCount, dark: dark,
+                                    to: dir.appendingPathComponent("level-hud-\(mode).png"))
+        }
+        log.info("snapshots written to \(dir.path, privacy: .public)")
     }
 }
