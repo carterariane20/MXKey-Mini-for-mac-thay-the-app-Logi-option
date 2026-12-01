@@ -61,6 +61,9 @@ final class AppState {
     var capsLockHUDEnabled: Bool {
         didSet { defaults.set(capsLockHUDEnabled, forKey: Keys.capsHUD) }
     }
+    var showMenuBarIcon: Bool {
+        didSet { defaults.set(showMenuBarIcon, forKey: Keys.showIcon) }
+    }
     private(set) var launchAtLogin = false
     /// Set when login-item registration failed or needs approval in System Settings.
     private(set) var launchAtLoginMessage: String?
@@ -84,6 +87,7 @@ final class AppState {
         static let showPercent = "showBatteryPercentInMenuBar"
         static let powerSave = "backlightPowerSave"
         static let capsHUD = "capsLockHUDEnabled"
+        static let showIcon = "showMenuBarIcon"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -92,6 +96,7 @@ final class AppState {
         showBatteryPercentInMenuBar = defaults.object(forKey: Keys.showPercent) as? Bool ?? true
         backlightPowerSave = defaults.object(forKey: Keys.powerSave) as? Bool ?? true
         capsLockHUDEnabled = defaults.object(forKey: Keys.capsHUD) as? Bool ?? true
+        showMenuBarIcon = defaults.object(forKey: Keys.showIcon) as? Bool ?? true
         keyMap = KeyMapStore(defaults: defaults).load()
         refreshLaunchAtLogin()
         refreshPermissions()

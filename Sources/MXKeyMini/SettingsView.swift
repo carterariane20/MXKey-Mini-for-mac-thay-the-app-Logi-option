@@ -513,6 +513,9 @@ private struct GeneralSettings: View {
                     }
                 }
                 Toggle("Hiện thông báo Caps Lock", isOn: $state.capsLockHUDEnabled)
+                Toggle("Hiện biểu tượng trên thanh menu", isOn: $state.showMenuBarIcon)
+            } footer: {
+                SettingsFooter("Khi ẩn, mở lại MXKey Mini (Spotlight, Launchpad hoặc Finder) để mở cài đặt.")
             }
 
             Section {

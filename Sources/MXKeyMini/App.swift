@@ -11,7 +11,12 @@ struct MXKeyMiniApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
-        MenuBarExtra {
+        let state = delegate.state
+        // Only write real changes: an @Observable set of the same value still invalidates the view,
+        // and SwiftUI writes the binding on every update, which would loop forever.
+        MenuBarExtra(isInserted: Binding(
+            get: { state.showMenuBarIcon },
+            set: { if state.showMenuBarIcon != $0 { state.showMenuBarIcon = $0 } })) {
             MenuBarContent()
                 .environment(delegate.state)
         } label: {
@@ -116,6 +121,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// Never cancels: cancelling here would also cancel a logout, restart or shutdown.
     /// `.terminateLater` runs the loop in the modal panel mode, which is one of the common
     /// modes the HID manager is scheduled in, so the un-divert replies still arrive.
+    /// Launching the app again (Spotlight, Finder, `open`) opens Settings; this is the way in while the icon is hidden.
+    /// MenuBarLabel is not rendered then, so trigger the app menu's "Settings…" item instead of `openSettings`.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        NSApp.activate()
+        if let item = Self.settingsMenuItem(in: NSApp.mainMenu), let menu = item.menu {
+            menu.performActionForItem(at: menu.index(of: item))
+        } else {
+            log.error("Settings menu item not found")
+        }
+        return false
+    }
+
+    private static func settingsMenuItem(in menu: NSMenu?) -> NSMenuItem? {
+        for item in menu?.items ?? [] {
+            if item.keyEquivalent == ",", item.keyEquivalentModifierMask == .command { return item }
+            if let found = settingsMenuItem(in: item.submenu) { return found }
+        }
+        return nil
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let shutdown = beginShutdown() else { return .terminateNow }
         Task { @MainActor in
