@@ -78,7 +78,8 @@ final class HUDPresenter {
         panel.ignoresMouseEvents = true
         panel.isOpaque = false
         panel.backgroundColor = .clear
-        panel.hasShadow = true
+        // The window shadow draws a thin rim around the HUD.
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
 
@@ -86,10 +87,11 @@ final class HUDPresenter {
         effect.material = .hudWindow
         effect.blendingMode = .behindWindow
         effect.state = .active
-        effect.wantsLayer = true
-        effect.layer?.cornerRadius = HUDMetrics.cornerRadius
-        effect.layer?.cornerCurve = .continuous
-        effect.layer?.masksToBounds = true
+        // `maskImage` shapes the window's blur; a layer corner radius leaves it square.
+        effect.maskImage = NSImage(size: size, flipped: false) { rect in
+            NSBezierPath(roundedRect: rect, xRadius: HUDMetrics.cornerRadius, yRadius: HUDMetrics.cornerRadius).fill()
+            return true
+        }
 
         let host = NSHostingView(rootView: AnyView(EmptyView()))
         host.frame = effect.bounds
