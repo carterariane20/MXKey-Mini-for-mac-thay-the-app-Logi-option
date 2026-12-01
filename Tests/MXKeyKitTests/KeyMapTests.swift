@@ -30,15 +30,12 @@ private let sampleActions: [KeyAction] = [
     #expect(try JSONDecoder().decode(KeyMap.self, from: data) == map)
 }
 
-private func freshDefaults() -> UserDefaults {
-    let suite = "MXKeyMiniTests-\(UUID().uuidString)"
+@Test func storeSaveLoadAndCorrupt() {
+    // One fixed suite (only this test uses it), so runs do not pile up plists in ~/Library/Preferences.
+    let suite = "com.huytam.mxkeymini.tests"
     let d = UserDefaults(suiteName: suite)!
     d.removePersistentDomain(forName: suite)
-    return d
-}
-
-@Test func storeSaveLoadAndCorrupt() {
-    let d = freshDefaults()
+    defer { d.removePersistentDomain(forName: suite) }
     let store = KeyMapStore(defaults: d)
     #expect(store.load() == .defaults)
     var map = KeyMap.defaults
