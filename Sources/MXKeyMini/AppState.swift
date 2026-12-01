@@ -169,7 +169,7 @@ final class AppState {
                 try SMAppService.mainApp.register()
             } catch {
                 log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
-                launchAtLoginMessage = "Không thể đổi mục mở khi đăng nhập: \(error.localizedDescription)"
+                launchAtLoginMessage = "Không thể bật mở khi đăng nhập: \(error.localizedDescription)"
             }
         }
         refreshLaunchAtLogin()
