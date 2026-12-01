@@ -101,96 +101,233 @@ struct MenuBarLabel: View {
     }
 }
 
+/// The menu bar panel: status card, warnings, and a glowing pill toolbar with a tooltip under it.
 struct MenuBarContent: View {
+    enum Item: Hashable {
+        case fnLock, lowerBacklight, raiseBacklight, settings, quit
+    }
+
     @Environment(AppState.self) private var state
     @Environment(\.openSettings) private var openSettings
+    @State private var hovered: Item?
+    @State private var panel = PanelWindow()
+    /// Snapshots only: draw this item hovered.
+    private let previewHover: Item?
+
+    init(previewHover: Item? = nil) {
+        self.previewHover = previewHover
+        _hovered = State(initialValue: previewHover)
+    }
+
+    private var fnLockOn: Bool { state.fnLock ?? false }
 
     var body: some View {
-        Text(state.headerText)
-        Text(state.batteryText)
-        ForEach(state.menuWarnings, id: \.self) { warning in
-            Text("⚠︎ " + warning)
+        VStack(alignment: .leading, spacing: 10) {
+            status
+            if !state.menuWarnings.isEmpty || !state.hasAccessibility || !state.hasInputMonitoring {
+                warnings
+            }
+            toolbar
         }
-        if !state.hasAccessibility {
-            Button("Cần quyền Trợ năng…") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
-                    NSWorkspace.shared.open(url)
+        .padding(12)
+        .frame(width: 300)
+        .background(Glow.window)
+        .background(GlowWindowStyler { panel.window = $0 })
+        .glowControls()
+    }
+
+    // MARK: Status
+
+    private var status: some View {
+        GlowCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "keyboard")
+                        .foregroundStyle(Glow.textSecondary)
+                    Text(state.deviceName)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Glow.text)
+                    Spacer(minLength: 8)
+                    Circle()
+                        .fill(state.isConnected ? Glow.positive : Glow.coral)
+                        .frame(width: 6, height: 6)
+                        .shadow(color: state.isConnected ? Glow.positive : Glow.coral, radius: 3)
+                    Text(state.isConnected ? "Đã kết nối" : "Mất kết nối")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Glow.textSecondary)
+                }
+                HStack(spacing: 14) {
+                    Label(batteryShort, systemImage: state.batterySymbol)
+                    Label(backlightShort, systemImage: "light.max")
+                }
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(Glow.textSecondary)
+                .labelStyle(GlowCompactLabelStyle())
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([state.headerText, state.batteryText, state.backlightText].joined(separator: ", "))
+    }
+
+    private var batteryShort: String {
+        guard let percent = state.batteryPercent else { return "Pin: chưa rõ" }
+        return "\(percent)%" + (state.isCharging ? " · đang sạc" : "")
+    }
+
+    private var backlightShort: String {
+        state.backlightEnabled ? "Mức \(state.backlightLevel)/\(state.backlightLevelCount - 1)" : "Đèn nền tắt"
+    }
+
+    // MARK: Warnings
+
+    private var warnings: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(state.menuWarnings, id: \.self) { warning in
+                warningLine(warning)
+            }
+            if !state.hasAccessibility {
+                permissionButton("Cần quyền Trợ năng…", pane: "Privacy_Accessibility")
+            }
+            if !state.hasInputMonitoring {
+                permissionButton("Cần quyền Giám sát đầu vào…", pane: "Privacy_ListenEvent")
+            }
+        }
+    }
+
+    private func warningLine(_ text: String) -> some View {
+        Label(text, systemImage: "exclamationmark.triangle.fill")
+            .font(.system(size: 11))
+            .foregroundStyle(Glow.warning)
+            .labelStyle(GlowCompactLabelStyle())
+            .padding(.horizontal, 8)
+            .padding(.vertical, 4)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Glow.coral.opacity(0.1)))
+    }
+
+    private func permissionButton(_ title: String, pane: String) -> some View {
+        Button(title) {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+                NSWorkspace.shared.open(url)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    // MARK: Toolbar
+
+    private var toolbar: some View {
+        VStack(spacing: 0) {
+            GlowBar {
+                Button { state.setFnLock(!fnLockOn) } label: {
+                    cell(.fnLock, width: 56, isOn: fnLockOn) { GlowSwitch(isOn: fnLockOn) }
+                }
+                .disabled(!state.isConnected || state.fnLock == nil)
+                .accessibilityAddTraits(.isToggle)
+
+                Button { state.setBacklightLevel(state.backlightLevel - 1) } label: {
+                    cell(.lowerBacklight) { symbol("minus") }
+                }
+                .disabled(!state.canLowerBacklight)
+
+                Button { state.raiseBacklight() } label: {
+                    cell(.raiseBacklight) { symbol("plus") }
+                }
+                .disabled(!state.canRaiseBacklight)
+
+                Button {
+                    NSApp.activate()
+                    openSettings()
+                    panel.close()
+                } label: {
+                    cell(.settings) { symbol("gearshape") }
+                }
+                .keyboardShortcut(",")
+
+                Button {
+                    panel.close()
+                    NSApp.terminate(nil)
+                } label: {
+                    cell(.quit) { symbol("power") }
+                }
+                .keyboardShortcut("q")
+            }
+            .buttonStyle(.plain)
+            .frame(maxWidth: .infinity)
+
+            // Room for the tooltip, so the panel never resizes on hover.
+            Color.clear.frame(height: 32)
+        }
+        .overlayPreferenceValue(ToolbarAnchorKey.self) { anchors in
+            GeometryReader { proxy in
+                if let hovered, let anchor = anchors[hovered] {
+                    let rect = proxy[anchor]
+                    let width = proxy.size.width
+                    GlowTooltip(text: tooltip(for: hovered))
+                        .alignmentGuide(.leading) { d in -min(max(rect.midX - d.width / 2, 0), width - d.width) }
+                        .alignmentGuide(.top) { _ in -(rect.maxY + 6) }
+                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
                 }
             }
         }
-        if !state.hasInputMonitoring {
-            Button("Cần quyền Giám sát đầu vào…") {
-                if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
-                    NSWorkspace.shared.open(url)
-                }
-            }
+        .animation(Glow.hoverAnimation, value: hovered)
+    }
+
+    private func cell<Content: View>(_ item: Item, width: CGFloat = 44, isOn: Bool = false,
+                                     @ViewBuilder content: () -> Content) -> some View {
+        GlowCell(isOn: isOn, width: width, height: Glow.barHeight, onHover: { inside in
+            if inside { hovered = item } else if hovered == item { hovered = nil }
+        }, content: content)
+        .environment(\.glowForcedHover, previewHover == item)
+        .anchorPreference(key: ToolbarAnchorKey.self, value: .bounds) { [item: $0] }
+        .accessibilityLabel(tooltip(for: item))
+    }
+
+    private func symbol(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.system(size: 15, weight: .regular))
+            .foregroundStyle(Glow.text)
+    }
+
+    private func tooltip(for item: Item) -> String {
+        let level = state.backlightEnabled ? "mức \(state.backlightLevel)/\(state.backlightLevelCount - 1)" : "đang tắt"
+        switch item {
+        case .fnLock: return state.fnLock.map { "Fn Lock: \($0 ? "bật" : "tắt")" } ?? "Fn Lock: chưa rõ"
+        case .lowerBacklight: return "Giảm đèn nền · \(level)"
+        case .raiseBacklight: return "Tăng đèn nền · \(level)"
+        case .settings: return "Cài đặt… (⌘,)"
+        case .quit: return "Thoát MXKey Mini (⌘Q)"
         }
-
-        Divider()
-
-        Text(state.backlightText)
-        Button("Tăng đèn nền") { state.raiseBacklight() }
-            .disabled(!state.canRaiseBacklight)
-        Button("Giảm đèn nền") { state.setBacklightLevel(state.backlightLevel - 1) }
-            .disabled(!state.canLowerBacklight)
-
-        Divider()
-
-        Toggle("Fn Lock", isOn: Binding(
-            get: { state.fnLock ?? false },
-            set: { state.setFnLock($0) }))
-            .disabled(!state.isConnected || state.fnLock == nil)
-
-        Divider()
-
-        Button("Cài đặt…") {
-            NSApp.activate()
-            openSettings()
-        }
-        .keyboardShortcut(",")
-        Button("Thoát MXKey Mini") { NSApp.terminate(nil) }
-            .keyboardShortcut("q")
     }
 }
 
-/// Flat stand-in for the NSMenu, used only for snapshots (SwiftUI cannot render a real menu offscreen).
-struct MenuPreview: View {
-    @Environment(AppState.self) private var state
+/// Holds the panel's window so Settings/Quit can close it.
+@MainActor
+private final class PanelWindow {
+    weak var window: NSWindow?
 
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            row(state.headerText, dim: true)
-            row(state.batteryText, dim: true)
-            divider
-            row(state.backlightText, dim: true)
-            row("Tăng đèn nền", dim: !state.canRaiseBacklight)
-            row("Giảm đèn nền", dim: !state.canLowerBacklight)
-            divider
-            row("Fn Lock", check: state.fnLock == true, dim: !state.isConnected)
-            divider
-            row("Cài đặt…", shortcut: "⌘,")
-            row("Thoát MXKey Mini", shortcut: "⌘Q")
-        }
-        .padding(6)
-        .frame(width: 250)
-        .background(.regularMaterial)
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.separator))
+    func close() { window?.close() }
+}
+
+private struct ToolbarAnchorKey: PreferenceKey {
+    static var defaultValue: [MenuBarContent.Item: Anchor<CGRect>] { [:] }
+
+    static func reduce(value: inout [MenuBarContent.Item: Anchor<CGRect>],
+                       nextValue: () -> [MenuBarContent.Item: Anchor<CGRect>]) {
+        value.merge(nextValue()) { $1 }
     }
+}
 
-    private var divider: some View {
-        Divider().padding(.vertical, 5).padding(.horizontal, 6)
-    }
-
-    private func row(_ title: String, shortcut: String? = nil, check: Bool = false, dim: Bool = false) -> some View {
-        HStack {
-            Text(check ? "✓" : "").frame(width: 14)
-            Text(title)
-            Spacer()
-            if let shortcut { Text(shortcut).foregroundStyle(.secondary) }
+/// Icon and text close together.
+struct GlowCompactLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 5) {
+            configuration.icon
+            configuration.title
         }
-        .foregroundStyle(dim ? .secondary : .primary)
-        .padding(.horizontal, 6)
-        .frame(height: 22)
     }
 }

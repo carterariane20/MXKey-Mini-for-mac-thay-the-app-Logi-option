@@ -23,7 +23,7 @@ struct MXKeyMiniApp: App {
             MenuBarLabel()
                 .environment(delegate.state)
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
 
         Settings {
             SettingsView()
@@ -207,28 +207,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     // MARK: Snapshots
 
     private func renderSnapshots(to dir: URL) {
+        func png(_ name: String) -> URL { dir.appendingPathComponent(name + ".png") }
+
+        // Settings and the panel are always dark.
+        for tab in SettingsTab.allCases {
+            SnapshotRenderer.renderSwiftUI(SettingsView(initialTab: tab).environment(state), dark: true,
+                                    to: png("settings-\(tab.rawValue)"))
+        }
+        SnapshotRenderer.renderSwiftUI(MenuBarContent().environment(state), dark: true, to: png("menu"))
+        SnapshotRenderer.renderSwiftUI(MenuBarContent(previewHover: .lowerBacklight).environment(state), dark: true,
+                                to: png("menu-hover-lower"))
+        SnapshotRenderer.renderSwiftUI(MenuBarContent(previewHover: .fnLock).environment(state), dark: true,
+                                to: png("menu-hover-fnlock-off"))
+        state.fnLock = true
+        SnapshotRenderer.renderSwiftUI(MenuBarContent(previewHover: .fnLock).environment(state), dark: true,
+                                to: png("menu-fnlock-on"))
+        state.fnLock = false
+        state.isConnected = false
+        state.logiOptionsRunning = true
+        SnapshotRenderer.renderSwiftUI(MenuBarContent().environment(state), dark: true, to: png("menu-disconnected"))
+        SnapshotRenderer.renderSwiftUI(SettingsView(initialTab: .backlight).environment(state), dark: true,
+                                       to: png("settings-backlight-disconnected"))
+        state.isConnected = true
+        state.logiOptionsRunning = false
+        SnapshotRenderer.renderSwiftUI(GlowGallery(), dark: true, to: png("glow-gallery"))
+
         for dark in [false, true] {
             let mode = dark ? "dark" : "light"
-            for tab in SettingsTab.allCases {
-                let view = SettingsTabContent(tab: tab)
-                    .environment(state)
-                    .frame(width: 560)
-                    .background(Color(nsColor: .windowBackgroundColor))
-                SnapshotRenderer.render(view, dark: dark,
-                                        to: dir.appendingPathComponent("settings-\(tab.rawValue)-\(mode).png"))
-            }
-            let menu = MenuPreview()
-                .environment(state)
-                .padding(20)
-                .background(Color(nsColor: .windowBackgroundColor))
-            SnapshotRenderer.render(menu, dark: dark, to: dir.appendingPathComponent("menu-\(mode).png"))
             let label = MenuBarLabel()
                 .environment(state)
                 .padding(8)
                 .background(Color(nsColor: .windowBackgroundColor))
-            SnapshotRenderer.render(label, dark: dark, to: dir.appendingPathComponent("menubar-\(mode).png"))
+            SnapshotRenderer.render(label, dark: dark, to: png("menubar-\(mode)"))
             LevelHUD.renderSnapshot(level: state.backlightLevel, count: state.backlightLevelCount, dark: dark,
-                                    to: dir.appendingPathComponent("level-hud-\(mode).png"))
+                                    to: png("level-hud-\(mode)"))
         }
         log.info("snapshots written to \(dir.path, privacy: .public)")
     }

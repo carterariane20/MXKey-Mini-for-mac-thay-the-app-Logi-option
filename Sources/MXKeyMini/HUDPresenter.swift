@@ -129,4 +129,17 @@ enum SnapshotRenderer {
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? png.write(to: url)
     }
+
+    /// Renders with SwiftUI's own rasterizer, which draws capsule strokes and blurs like the screen does
+    /// (`cacheDisplay` adds stray edges to capsule borders). Pure SwiftUI views only.
+    @MainActor
+    static func renderSwiftUI<V: View>(_ view: V, dark: Bool, to url: URL) {
+        let renderer = ImageRenderer(content: view.environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 2
+        guard let image = renderer.cgImage,
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+        try? FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? png.write(to: url)
+    }
 }

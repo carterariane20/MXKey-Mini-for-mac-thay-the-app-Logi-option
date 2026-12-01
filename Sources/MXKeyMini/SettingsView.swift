@@ -33,8 +33,8 @@ private struct SettingsFooter: View {
 
     var body: some View {
         Text(text)
-            .font(.callout)
-            .foregroundStyle(.secondary)
+            .font(.system(size: 12))
+            .foregroundStyle(Glow.textSecondary)
             .multilineTextAlignment(.leading)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -43,14 +43,49 @@ private struct SettingsFooter: View {
 private let settingsWidth: CGFloat = 560
 
 struct SettingsView: View {
+    @State private var tab: SettingsTab
+
+    init(initialTab: SettingsTab = .keys) {
+        _tab = State(initialValue: initialTab)
+    }
+
     var body: some View {
-        TabView {
-            ForEach(SettingsTab.allCases) { tab in
-                SettingsTabContent(tab: tab)
-                    .tabItem { Label(tab.title, systemImage: tab.symbol) }
-            }
+        VStack(spacing: 0) {
+            SettingsTabBar(selection: $tab)
+                .padding(.top, 8)
+            SettingsTabContent(tab: tab)
         }
         .frame(width: settingsWidth)
+        .background(Glow.window)
+        .background(GlowWindowStyler())
+        .navigationTitle(tab.title)
+        .glowControls()
+    }
+}
+
+/// The tabs as a glowing pill toolbar: hover glows blue, the current tab glows coral.
+private struct SettingsTabBar: View {
+    @Binding var selection: SettingsTab
+
+    var body: some View {
+        GlowBar {
+            ForEach(SettingsTab.allCases) { tab in
+                let selected = tab == selection
+                Button { selection = tab } label: {
+                    GlowCell(isOn: selected, width: 104, height: Glow.barHeight) {
+                        HStack(spacing: 6) {
+                            Image(systemName: tab.symbol)
+                            Text(tab.title)
+                        }
+                        .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(selected ? Glow.text : Glow.textSecondary)
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            }
+        }
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -66,7 +101,7 @@ struct SettingsTabContent: View {
             case .general: GeneralSettings()
             }
         }
-        .formStyle(.grouped)
+        .padding(Glow.gutter)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -77,18 +112,18 @@ private struct DisconnectedNotice: View {
 
     var body: some View {
         if !state.isConnected || state.deviceProblem != nil || state.logiOptionsRunning {
-            Section {
+            GlowSection {
                 if let problem = state.deviceProblem {
                     Label(problem, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Glow.warning)
                 } else if !state.isConnected {
                     Label("Chưa kết nối bàn phím. Các điều khiển bàn phím bị tắt cho đến khi kết nối lại.",
                           systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Glow.warning)
                 }
                 if state.logiOptionsRunning {
                     Label(AppState.logiOptionsWarning, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Glow.warning)
                 }
             }
         }
@@ -104,39 +139,35 @@ private struct KeysSettings: View {
     private var key: PhysicalKey { MXKeysMini.keys.first { $0.cid == selected } ?? MXKeysMini.keys[0] }
 
     var body: some View {
-        Form {
+        GlowForm {
             DisconnectedNotice()
 
-            Section {
+            GlowSection(header: "Chọn phím để gán chức năng") {
                 HStack(spacing: 4) {
                     ForEach(MXKeysMini.keys) { physical in
                         KeyCap(key: physical, isSelected: physical.cid == selected) { selected = physical.cid }
                     }
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 4)
-            } header: {
-                Text("Chọn phím để gán chức năng")
+                .padding(.vertical, 8)
             }
 
-            Section {
+            GlowSection(header: keyTitle(key)) {
                 KeyActionEditor(key: key)
                     .id(key.cid)
-            } header: {
-                Text(keyTitle(key))
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsFooter("Mặc định: \(key.defaultAction.displayName)")
                     if state.divertFailures.contains(key.cid) {
                         Label("Không gán được: bàn phím không nhận lệnh chuyển phím này.",
                               systemImage: "exclamationmark.triangle")
-                            .font(.callout)
-                            .foregroundStyle(.orange)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Glow.warning)
                     }
                 }
             }
 
-            Section {
+            GlowSection {
                 Toggle("Fn Lock", isOn: Binding(
                     get: { state.fnLock ?? false },
                     set: { state.setFnLock($0) }))
@@ -145,7 +176,7 @@ private struct KeysSettings: View {
                 SettingsFooter("Gửi F1–F12 không cần giữ Fn; chức năng in trên phím chuyển sang Fn + phím.")
             }
 
-            Section {
+            GlowSection {
                 Button("Khôi phục mặc định", role: .destructive) { state.resetKeyMap() }
                     .disabled(state.keyMap == .defaults)
             }
@@ -173,30 +204,24 @@ private struct KeyCap: View {
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: key.symbol)
-                    .font(.system(size: 15))
-                    .frame(height: 18)
-                Text(key.label.isEmpty ? " " : key.label)
-                    .font(.system(size: 10, weight: .medium))
-            }
-            .overlay(alignment: .topTrailing) {
-                if failed {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .font(.system(size: 8))
-                        .foregroundStyle(.orange)
-                        .offset(x: 10, y: -4)
+            GlowCell(isOn: isSelected, width: 40, height: 50, chrome: 8) {
+                VStack(spacing: 3) {
+                    Image(systemName: key.symbol)
+                        .font(.system(size: 15))
+                        .frame(height: 18)
+                    Text(key.label.isEmpty ? " " : key.label)
+                        .font(.system(size: 10, weight: .medium))
                 }
+                .overlay(alignment: .topTrailing) {
+                    if failed {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 8))
+                            .foregroundStyle(Glow.warning)
+                            .offset(x: 10, y: -4)
+                    }
+                }
+                .foregroundStyle(isSelected ? Color.white : Glow.text)
             }
-            .foregroundStyle(isSelected ? Color(nsColor: .alternateSelectedControlTextColor) : .primary)
-            .frame(width: 38, height: 46)
-            .background(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .fill(isSelected ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary)))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(.separator, lineWidth: isSelected ? 0 : 0.5))
-            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .help(failed ? "Không gán được" : state.keyMap.action(for: key.cid).displayName)
@@ -218,6 +243,14 @@ private struct KeyActionEditor: View {
     private static let appTag = builtIns.count + 1
     private static let shortcutTag = builtIns.count + 2
 
+    private static let options: [GlowMenuPicker<Int>.Option] =
+        builtIns.enumerated().map { .init(title: $1.displayName, value: $0) } + [
+            .separator,
+            .init(title: "Phím F…", value: functionKeyTag),
+            .init(title: "Mở app…", value: appTag),
+            .init(title: "Phím tắt…", value: shortcutTag),
+        ]
+
     private var current: KeyAction { state.keyMap.action(for: key.cid) }
 
     private var currentTag: Int {
@@ -231,10 +264,12 @@ private struct KeyActionEditor: View {
 
     var body: some View {
         if key.cid == MXKeysMini.moonCID {
-            Picker("Chức năng", selection: Binding(get: { current }, set: { state.setAction($0, for: key.cid) })) {
-                ForEach(KeyAction.moonKeyChoices, id: \.self) { action in
-                    Text(action == .sleep ? "Ngủ" : action.displayName).tag(action)
-                }
+            LabeledContent("Chức năng") {
+                GlowMenuPicker(label: "Chức năng",
+                               options: KeyAction.moonKeyChoices.map {
+                                   .init(title: $0 == .sleep ? "Ngủ" : $0.displayName, value: $0)
+                               },
+                               selection: current) { state.setAction($0, for: key.cid) }
             }
         } else {
             fullEditor
@@ -242,28 +277,25 @@ private struct KeyActionEditor: View {
     }
 
     @ViewBuilder private var fullEditor: some View {
-        Picker("Chức năng", selection: Binding(get: { currentTag }, set: { choose($0) })) {
-            ForEach(Array(Self.builtIns.enumerated()), id: \.offset) { index, action in
-                Text(action.displayName).tag(index)
-            }
-            Divider()
-            Text("Phím F…").tag(Self.functionKeyTag)
-            Text("Mở app…").tag(Self.appTag)
-            Text("Phím tắt…").tag(Self.shortcutTag)
+        LabeledContent("Chức năng") {
+            GlowMenuPicker(label: "Chức năng", options: Self.options, selection: currentTag) { choose($0) }
         }
 
         switch current {
         case .functionKey(let number):
-            Stepper(value: Binding(
-                get: { number },
-                set: { state.setAction(.functionKey(number: $0), for: key.cid) }), in: 1...12) {
-                LabeledContent("Số phím F", value: "F\(number)")
+            LabeledContent("Số phím F") {
+                HStack(spacing: 10) {
+                    Text("F\(number)").monospacedDigit()
+                    GlowStepper(label: "Số phím F", value: Binding(
+                        get: { number },
+                        set: { state.setAction(.functionKey(number: $0), for: key.cid) }), range: 1...12)
+                }
             }
         case .openApp(let path):
             LabeledContent("Ứng dụng") {
                 HStack {
                     Text(URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Glow.textSecondary)
                     Button("Chọn app khác…") { pickApp() }
                 }
             }
@@ -322,6 +354,7 @@ private struct ShortcutRecorder: View {
 
     var body: some View {
         Button(title) { isRecording ? stop() : start() }
+            .buttonStyle(GlowButtonStyle(isOn: isRecording))
             .help("Bấm rồi nhấn tổ hợp phím mới. Esc để hủy.")
             .onAppear { if isRecording { start() } }
             .onChange(of: isRecording) { _, recording in
@@ -393,31 +426,25 @@ private struct BacklightSettings: View {
     }
 
     var body: some View {
-        Form {
+        GlowForm {
             DisconnectedNotice()
 
-            Section {
+            GlowSection {
                 LabeledContent("Độ sáng") {
-                    Picker("Độ sáng", selection: Binding(
-                        get: { state.backlightLevel }, set: { state.setBacklightLevel($0) })) {
-                        ForEach(0..<state.backlightLevelCount, id: \.self) { Text("\($0)").tag($0) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 260)
+                    GlowSegmented(label: "Độ sáng", count: state.backlightLevelCount,
+                                  selection: state.backlightLevel) { state.setBacklightLevel($0) }
                 }
 
                 LabeledContent("Thời gian sáng sau khi rút tay") {
                     HStack {
-                        Slider(value: stepIndex, in: 0...Double(AppState.litSecondsSteps.count - 1), step: 1,
-                               onEditingChanged: commitSlider)
+                        GlowSlider(value: stepIndex, range: 0...Double(AppState.litSecondsSteps.count - 1), step: 1,
+                                   onEditingChanged: commitSlider)
                             .frame(width: 180)
-                            .labelsHidden()
                             .accessibilityLabel("Thời gian sáng sau khi rút tay")
                             .accessibilityValue(Self.spoken(seconds: shownSeconds))
                         Text(Self.format(seconds: shownSeconds))
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Glow.textSecondary)
                             .frame(width: 44, alignment: .trailing)
                     }
                 }
@@ -430,7 +457,7 @@ private struct BacklightSettings: View {
             }
             .disabled(!state.isConnected)
 
-            Section {
+            GlowSection {
                 Toggle("Tiết kiệm pin", isOn: Binding(
                     get: { state.backlightPowerSave }, set: { state.setBacklightPowerSave($0) }))
             } footer: {
@@ -456,24 +483,24 @@ private struct BatterySettings: View {
 
     var body: some View {
         @Bindable var state = state
-        Form {
+        GlowForm {
             DisconnectedNotice()
 
-            Section {
+            GlowSection {
                 LabeledContent("Mức pin") {
                     Label(state.batteryPercent.map { "\($0)%" } ?? "Chưa rõ", systemImage: state.batterySymbol)
                 }
                 LabeledContent("Trạng thái", value: state.isCharging ? "Đang sạc" : "Không sạc")
             }
 
-            Section {
+            GlowSection {
                 LabeledContent("Nhắc khi pin dưới") {
-                    HStack {
+                    HStack(spacing: 10) {
                         Text("\(state.lowBatteryThreshold)%")
                             .monospacedDigit()
-                            .foregroundStyle(.secondary)
-                        Stepper("Nhắc khi pin dưới", value: $state.lowBatteryThreshold, in: 5...50, step: 5)
-                            .labelsHidden()
+                            .foregroundStyle(Glow.textSecondary)
+                        GlowStepper(label: "Nhắc khi pin dưới", value: $state.lowBatteryThreshold,
+                                    range: 5...50, step: 5)
                     }
                 }
                 Toggle("Hiện % trên thanh menu", isOn: $state.showBatteryPercentInMenuBar)
@@ -482,8 +509,8 @@ private struct BatterySettings: View {
                     HStack {
                         Label("Thông báo của MXKey Mini đang bị tắt nên sẽ không có nhắc pin yếu.",
                               systemImage: "bell.slash")
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Glow.textSecondary)
                         Spacer()
                         Button("Mở Thông báo") {
                             if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=com.huytam.mxkeymini") {
@@ -504,36 +531,32 @@ private struct GeneralSettings: View {
 
     var body: some View {
         @Bindable var state = state
-        Form {
-            Section {
+        GlowForm {
+            GlowSection {
                 Toggle("Hiện thông báo Caps Lock", isOn: $state.capsLockHUDEnabled)
             }
 
-            Section {
+            GlowSection {
                 Toggle("Hiện biểu tượng trên thanh menu", isOn: $state.showMenuBarIcon)
             } footer: {
                 SettingsFooter("Khi ẩn, mở lại MXKey Mini (Spotlight, Launchpad hoặc Finder) để mở cài đặt.")
             }
 
-            Section {
+            GlowSection {
                 Toggle("Hiện cửa sổ cài đặt khi mở app", isOn: $state.showSettingsOnLaunch)
             } footer: {
                 SettingsFooter("Bật: mỗi lần app khởi động (kể cả lúc đăng nhập) cửa sổ cài đặt tự hiện. Tắt: app chạy ngầm.")
             }
 
-            Section {
+            GlowSection(header: "Quyền truy cập") {
                 PermissionRow(title: "Trợ năng", detail: "Gửi phím tắt và điều khiển hệ thống",
                               granted: state.hasAccessibility, pane: "Privacy_Accessibility")
                 PermissionRow(title: "Giám sát đầu vào", detail: "Nhận phím từ bàn phím và Caps Lock",
                               granted: state.hasInputMonitoring, pane: "Privacy_ListenEvent")
-            } header: {
-                Text("Quyền truy cập")
             }
 
-            Section {
+            GlowSection(header: "Giới thiệu") {
                 LabeledContent("MXKey Mini", value: "Phiên bản \(Self.version)")
-            } header: {
-                Text("Giới thiệu")
             } footer: {
                 SettingsFooter("Thay thế Logi Options+ cho bàn phím MX Keys Mini.")
             }
@@ -560,10 +583,10 @@ private struct PermissionRow: View {
             HStack {
                 if granted {
                     Label("Đã cấp", systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(Glow.positive)
                 } else {
                     Label("Chưa cấp", systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Glow.warning)
                 }
                 Button("Mở Cài đặt hệ thống") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
@@ -574,7 +597,7 @@ private struct PermissionRow: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
+                Text(detail).font(.system(size: 12)).foregroundStyle(Glow.textSecondary)
             }
         }
     }
