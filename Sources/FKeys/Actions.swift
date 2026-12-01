@@ -136,6 +136,16 @@ final class ActionPerformer {
         1: 122, 2: 120, 3: 99, 4: 118, 5: 96, 6: 97, 7: 98, 8: 100, 9: 101, 10: 109, 11: 103, 12: 111,
     ]
 
+    /// Keys whose real events carry the Fn flag (F1-F20, arrows, Home/End/PgUp/PgDn, forward delete);
+    /// macOS symbolic hotkeys (ctrl+left, F11 Show Desktop) are registered with it.
+    private static let fnFlagKeyCodes: Set<CGKeyCode> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111,
+        105, 107, 113, 106, 64, 79, 80, 90,
+        123, 124, 125, 126,
+        115, 119, 116, 121,
+        117,
+    ]
+
     /// NX system-defined media key: down then up, so macOS shows its own HUD.
     private func postMediaKey(_ keyType: Int) {
         for down in [true, false] {
@@ -153,7 +163,7 @@ final class ActionPerformer {
     private func postKey(_ code: CGKeyCode, flags: CGEventFlags) {
         for down in [true, false] {
             let e = CGEvent(keyboardEventSource: nil, virtualKey: code, keyDown: down)
-            e?.flags = flags
+            e?.flags = Self.fnFlagKeyCodes.contains(code) ? flags.union(.maskSecondaryFn) : flags
             e?.post(tap: .cghidEventTap)
         }
     }

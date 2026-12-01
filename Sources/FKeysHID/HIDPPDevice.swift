@@ -215,7 +215,13 @@ public final class HIDPPDevice {
                 }
                 log.info("timeout feature index \(featureIndex) fn \(function), retry \(attempt)")
                 attempt += 1
-                try await Task.sleep(for: .milliseconds(120))
+                do {
+                    try await Task.sleep(for: .milliseconds(120))
+                } catch {
+                    // Cancelled: the late reply must still be drained before the next request.
+                    await drainLateReplies()
+                    throw error
+                }
             }
         }
     }
@@ -227,8 +233,10 @@ public final class HIDPPDevice {
     }
 
     /// With no request pending every reply is dropped, so waiting discards late replies.
+    /// Sleeps in an unstructured task: a cancelled caller would otherwise skip the quiet period.
     private func drainLateReplies() async {
-        try? await Task.sleep(for: requestTimeout)
+        let timeout = requestTimeout
+        await Task { try? await Task.sleep(for: timeout) }.value
     }
 
     private func send(featureIndex: UInt8, function: UInt8, params: [UInt8],

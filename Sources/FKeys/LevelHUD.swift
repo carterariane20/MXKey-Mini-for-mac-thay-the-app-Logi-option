@@ -28,7 +28,7 @@ private struct LevelHUDView: View {
 /// Backlight-level HUD, same panel as the Caps Lock HUD.
 @MainActor
 final class LevelHUD {
-    private let presenter = HUDPresenter()
+    private let presenter = HUDPresenter.shared
 
     /// `level` 0…count-1, or -1 when the backlight is off.
     func show(level: Int, count: Int = 8) {

@@ -20,11 +20,14 @@ final class DeviceController {
     private var policy: LowBatteryPolicy
     private let defaults = UserDefaults.standard
     /// Last non-zero level, used when the backlight is switched back on.
-    private var lastLitLevel = 1
+    private var lastLitLevel = 1 {
+        didSet { if lastLitLevel > 0 { defaults.set(lastLitLevel, forKey: Keys.lastLitLevel) } }
+    }
     /// Divert state known to be set on the keyboard (missing = unknown). This controller is
     /// the only divert writer; `syncTask` brings the keyboard from this to the key map's set.
     private var applied: [UInt16: Bool] = [:]
     private var syncTask: Task<Void, Never>?
+    private var isSyncing = false
     private var isQuitting = false
     /// Backlight config read since the last connect; the battery policy waits for it.
     private var backlightKnown = false
@@ -37,6 +40,8 @@ final class DeviceController {
     private enum Keys {
         static let notified = "lowBatteryNotified"
         static let savedLevel = "batterySavingSavedLevel"
+        static let userOverride = "batterySavingUserOverride"
+        static let lastLitLevel = "lastLitLevel"
     }
 
     init(state: AppState, levelHUD: LevelHUD) {
@@ -50,7 +55,9 @@ final class DeviceController {
         performer = ActionPerformer(keyMap: state.keyMap)
         policy = LowBatteryPolicy(threshold: state.lowBatteryThreshold,
                                   hasNotified: defaults.bool(forKey: Keys.notified),
-                                  savedBacklightLevel: defaults.object(forKey: Keys.savedLevel) as? Int)
+                                  savedBacklightLevel: defaults.object(forKey: Keys.savedLevel) as? Int,
+                                  userOverride: defaults.bool(forKey: Keys.userOverride))
+        lastLitLevel = max(1, defaults.integer(forKey: Keys.lastLitLevel))
     }
 
     func start() {
@@ -65,7 +72,10 @@ final class DeviceController {
         device.addNotificationHandler { [weak self] message in self?.wirelessStatusEvent(message) }
         device.addConnectionHandler { [weak self] connected in self?.connectionChanged(connected) }
         device.onOpenErrorChanged = { [weak self] _ in self?.updateDeviceProblem() }
-        device.onResponsivenessChanged = { [weak self] _ in self?.updateDeviceProblem() }
+        device.onResponsivenessChanged = { [weak self] responsive in
+            self?.updateDeviceProblem()
+            if responsive { self?.retryFailedDiverts() }
+        }
         wireSettings()
         observeSystem()
 
@@ -91,6 +101,8 @@ final class DeviceController {
         syncTask?.cancel()
         await syncTask?.value
         guard device.isConnected else { return }
+        // A stale not-responding state would make every un-divert fail instantly.
+        device.resetResponsiveness()
         // Every key not known to be un-diverted (diverted or unknown).
         for key in MXKeysMini.keys where applied[key.cid] != false {
             do {
@@ -113,6 +125,9 @@ final class DeviceController {
             syncTask?.cancel()
             applied = [:]
             backlightKnown = false
+            state.divertFailures = []
+            state.batteryPercent = nil
+            state.isCharging = false
             log.info("keyboard disconnected")
             return
         }
@@ -123,7 +138,6 @@ final class DeviceController {
             await syncTask?.value
             await readDeviceState()
             await battery.refresh()
-            _ = try? await device.featureIndex(of: HIDPPFeature.wirelessDeviceStatus)
             state.refreshPermissions()
         }
     }
@@ -139,8 +153,17 @@ final class DeviceController {
         previous?.cancel()
         syncTask = Task { @MainActor in
             await previous?.value
+            // Cached afterwards: an early wireless-status event is then recognised.
+            if full { _ = try? await self.device.featureIndex(of: HIDPPFeature.wirelessDeviceStatus) }
+            self.isSyncing = true
+            defer { self.isSyncing = false }
             await self.runSync()
         }
+    }
+
+    /// Diverts that failed are not in `applied`, so a non-full sync writes them again.
+    private func retryFailedDiverts() {
+        if device.isConnected, !state.divertFailures.isEmpty, !isQuitting { scheduleSync(full: false) }
     }
 
     private func runSync() async {
@@ -167,7 +190,7 @@ final class DeviceController {
 
     /// After a Mac wake the keyboard may have dropped its (temporary) diverts without a reconnect.
     private func verifyDiverts() {
-        guard device.isConnected, let probe = desiredDiverts.sorted().first else { return }
+        guard device.isConnected, !isQuitting, let probe = desiredDiverts.sorted().first else { return }
         Task { @MainActor in
             do {
                 if try await reprog.reporting(cid: probe).isDiverted { return }
@@ -200,6 +223,8 @@ final class DeviceController {
             state.backlightLevelCount = backlight.levelCount
             let config = try await backlight.config()
             applyBacklight(config)
+            // Battery saving had it off, but it is on now: the user turned it on while the app was closed.
+            if policy.savedBacklightLevel != nil, config.isEnabled { userChangedBacklight() }
             if config.powerSave != state.backlightPowerSave {
                 try await backlight.setPowerSave(state.backlightPowerSave)
             }
@@ -259,6 +284,7 @@ final class DeviceController {
                 guard let self else { return }
                 if self.device.lastOpenError != nil { self.device.retryOpen() }
                 self.checkLogiOptions()
+                if self.device.isConnected, !self.isSyncing { self.verifyDiverts() }
             }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -281,6 +307,7 @@ final class DeviceController {
         device.retryOpen()
         refreshFnLock()
         checkLogiOptions()
+        retryFailedDiverts()
         Task { await refreshNotificationSettings() }
     }
 
@@ -303,6 +330,11 @@ final class DeviceController {
         if running != state.logiOptionsRunning {
             if running { log.info("Logi Options+ agent is running") }
             state.logiOptionsRunning = running
+            // Options+ starting or quitting may have changed the diverts.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(2))
+                verifyDiverts()
+            }
         }
     }
 
@@ -350,7 +382,12 @@ final class DeviceController {
             guard let self else { return }
             userChangedBacklight()
             showBacklight(enabled: true, level: level)
-            run("set backlight level") { controller in try await controller.setBacklight(level: level) }
+            run("set backlight level") { controller in
+                try await controller.setBacklight(level: level)
+                if !controller.backlight.isWritingLevel {
+                    controller.state.backlightLevel = controller.backlight.level ?? level
+                }
+            }
         }
         state.onSetBacklightPowerSave = { [weak self] on in
             guard let self else { return }
@@ -382,9 +419,9 @@ final class DeviceController {
 
     /// The user set the backlight: battery saving no longer owns it.
     private func userChangedBacklight() {
-        guard policy.savedBacklightLevel != nil else { return }
-        policy.forgetSavedBacklight()
-        savePolicyState()
+        let before = (policy.savedBacklightLevel, policy.userOverride)
+        policy.userChangedBacklight()
+        if before != (policy.savedBacklightLevel, policy.userOverride) { savePolicyState() }
     }
 
     /// Sets a level, switching the backlight on first when needed.
@@ -410,14 +447,20 @@ final class DeviceController {
             showBacklight(enabled: true, level: lastLitLevel)
             let level = lastLitLevel
             run("step backlight on") { try await $0.backlight.setEnabled(true, level: level) }
-            return true
+            return false
         }
-        let current = backlight.targetLevel ?? state.backlightLevel
+        // `showBacklight` updates this synchronously, so repeats within one tick each advance a level.
+        let current = state.backlightLevel
         let target = min(max(current + delta, 0), top)
         showBacklight(enabled: true, level: target)
         guard target != current else { return false }
         // Coalesced in Backlight: while one write is in flight only the newest level waits.
-        run("step backlight") { try await $0.backlight.setLevel(target) }
+        run("step backlight") { controller in
+            try await controller.backlight.setLevel(target)
+            if !controller.backlight.isWritingLevel {
+                controller.state.backlightLevel = controller.backlight.level ?? target
+            }
+        }
         return target > 0 && target < top
     }
 
@@ -433,6 +476,8 @@ final class DeviceController {
             repeat {
                 backlightRereadAgain = false
                 guard let config = try? await backlight.config() else { return }
+                // A pending level write owns the optimistic level; this read may predate it.
+                if backlight.isWritingLevel { continue }
                 let changed = config.isEnabled != state.backlightEnabled || Int(config.level) != state.backlightLevel
                 applyBacklight(config)
                 if changed {
@@ -462,9 +507,10 @@ final class DeviceController {
     /// Runs once the backlight state is known (after readDeviceState), on every battery
     /// change and when the threshold or power-save setting changes.
     private func evaluateBatteryPolicy() {
-        guard backlightKnown, let status = battery.status else { return }
+        guard let status = battery.status else { return }
         policy.threshold = state.lowBatteryThreshold
-        let lit = state.backlightPowerSave && state.backlightEnabled ? state.backlightLevel : 0
+        // Unknown backlight counts as off: the notification still goes out, but nothing is switched off.
+        let lit = backlightKnown && state.backlightPowerSave && state.backlightEnabled ? state.backlightLevel : 0
         for effect in policy.update(status, backlightLevel: lit) {
             switch effect {
             case .notifyLow(let percent):
@@ -483,10 +529,20 @@ final class DeviceController {
     }
 
     private func restoreBacklight(_ level: Int) {
-        run("battery saving: restore backlight") { controller in
-            try await controller.backlight.setEnabled(true, level: level)
-            controller.state.backlightEnabled = true
-            controller.state.backlightLevel = level
+        // Not `run`: a failed restore must give the saved level back to the policy.
+        Task { @MainActor in
+            do {
+                try await backlight.setEnabled(true, level: level)
+                state.backlightEnabled = true
+                state.backlightLevel = level
+            } catch {
+                log.error("battery saving: restore backlight failed: \(String(describing: error), privacy: .public)")
+                policy.restoreFailed(level: level)
+                savePolicyState()
+                // Not when unresponsive: the re-read would fail at once and retry the restore in a loop.
+                guard device.isConnected, device.isResponsive else { return }
+                await readDeviceState()
+            }
         }
     }
 
@@ -494,6 +550,7 @@ final class DeviceController {
     /// battery saving switched off.
     private func savePolicyState() {
         defaults.set(policy.hasNotified, forKey: Keys.notified)
+        defaults.set(policy.userOverride, forKey: Keys.userOverride)
         if let level = policy.savedBacklightLevel {
             defaults.set(level, forKey: Keys.savedLevel)
         } else {

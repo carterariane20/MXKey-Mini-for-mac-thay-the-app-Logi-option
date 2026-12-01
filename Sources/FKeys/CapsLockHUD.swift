@@ -31,7 +31,7 @@ final class CapsLockHUD {
     private var globalMonitor: Any?
     private var lastState = false
 
-    private let presenter = HUDPresenter()
+    private let presenter = HUDPresenter.shared
 
     func start() {
         guard tap == nil, globalMonitor == nil else { return }
@@ -77,6 +77,14 @@ final class CapsLockHUD {
                 MainActor.assumeIsolated { self?.handle(capsOn: on) }
             }
         }
+    }
+
+    /// Input Monitoring may have been granted after launch: swap the global monitor for the tap.
+    func retryTapIfNeeded() {
+        guard !isTapActive, let monitor = globalMonitor else { return }
+        NSEvent.removeMonitor(monitor)
+        globalMonitor = nil
+        start()
     }
 
     func stop() {

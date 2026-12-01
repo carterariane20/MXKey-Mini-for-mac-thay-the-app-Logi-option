@@ -71,6 +71,9 @@ public final class Backlight {
     /// The level being written or waiting to be written, else the last known one.
     public var targetLevel: Int? { levelWrites.latest ?? level }
 
+    /// A level write is in flight (its optimistic level must not be overwritten by a re-read).
+    public var isWritingLevel: Bool { levelWrites.inFlight != nil }
+
     private func clamp(_ value: Int) -> Int { min(max(value, 0), levelCount - 1) }
 
     /// Sets the level, clamped to 0..<levelCount. Rapid calls coalesce: while a write is in

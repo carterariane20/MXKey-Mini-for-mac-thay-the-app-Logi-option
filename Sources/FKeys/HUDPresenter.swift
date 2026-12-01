@@ -21,6 +21,9 @@ private final class HUDPanel: NSPanel {
 /// Owns one HUD panel: shows any SwiftUI content in the system HUD style, then fades it out.
 @MainActor
 final class HUDPresenter {
+    /// One panel for every HUD, so a new HUD replaces the visible one.
+    static let shared = HUDPresenter()
+
     private var panel: HUDPanel?
     private var host: NSHostingView<AnyView>?
     private var hideTask: Task<Void, Never>?

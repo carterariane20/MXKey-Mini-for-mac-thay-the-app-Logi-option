@@ -76,28 +76,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             deviceController = controller
         }
 
-        // `kill` / logout send SIGTERM: quit through NSApp so the keys are given back.
-        signal(SIGTERM, SIG_IGN)
-        let source = DispatchSource.makeSignalSource(signal: SIGTERM, queue: .main)
-        source.setEventHandler {
-            // Not directly: this runs inside a main-queue drain, and `.terminateLater`'s modal
-            // loop nested there could never run the main-actor tasks that give the keys back.
-            RunLoop.main.perform(inModes: [.common]) {
-                MainActor.assumeIsolated { NSApp.terminate(nil) }
+        // `kill` / logout / Ctrl+C send SIGTERM / SIGINT / SIGHUP: quit through NSApp so the keys are given back.
+        for sig in [SIGTERM, SIGINT, SIGHUP] {
+            signal(sig, SIG_IGN)
+            let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            source.setEventHandler {
+                // Not directly: this runs inside a main-queue drain, and `.terminateLater`'s modal
+                // loop nested there could never run the main-actor tasks that give the keys back.
+                RunLoop.main.perform(inModes: [.common]) {
+                    MainActor.assumeIsolated { NSApp.terminate(nil) }
+                }
             }
+            source.resume()
+            signalSources.append(source)
         }
-        source.resume()
-        termSignalSource = source
 
-        // Shutdown / restart: start giving the keys back before AppKit asks to terminate.
-        NSWorkspace.shared.notificationCenter.addObserver(
-            forName: NSWorkspace.willPowerOffNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { _ = self?.beginShutdown() }
+        // Input Monitoring may be granted while running: upgrade the Caps Lock monitor to the tap.
+        for name in [NSApplication.didBecomeActiveNotification, NSMenu.didBeginTrackingNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.capsLockHUD.retryTapIfNeeded() }
+            }
         }
     }
 
-    private var termSignalSource: DispatchSourceSignal?
+    private var signalSources: [DispatchSourceSignal] = []
 
     private var shutdownTask: Task<Void, Never>?
     private var didReplyToTerminate = false
@@ -120,11 +122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             await shutdown.value
             self.replyToTerminate()
         }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            if !self.didReplyToTerminate { log.error("giving keys back took over 2 s; quitting anyway") }
-            self.replyToTerminate()
+        // A Timer in .common mode also fires inside the `.terminateLater` modal loop.
+        let watchdog = Timer(timeInterval: 2, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if !self.didReplyToTerminate { log.error("giving keys back took over 2 s; quitting anyway") }
+                self.replyToTerminate()
+            }
         }
+        RunLoop.main.add(watchdog, forMode: .common)
         return .terminateLater
     }
 

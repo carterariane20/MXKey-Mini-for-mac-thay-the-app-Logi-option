@@ -84,7 +84,7 @@ private func battery(_ percent: Int, charging: Bool = false) -> BatteryStatus {
 @Test func userChangeForgetsSavedBacklight() {
     var policy = LowBatteryPolicy(threshold: 20)
     _ = policy.update(battery(15), backlightLevel: 4)
-    policy.forgetSavedBacklight()
+    policy.userChangedBacklight()
     // Charging later leaves the backlight as the user set it.
     #expect(policy.update(battery(16, charging: true), backlightLevel: 0) == [])
 }
@@ -103,4 +103,51 @@ private func battery(_ percent: Int, charging: Bool = false) -> BatteryStatus {
     var policy = LowBatteryPolicy(threshold: 20, hasNotified: true, savedBacklightLevel: 3)
     #expect(policy.update(battery(15), backlightLevel: 0) == [])
     #expect(policy.update(battery(15, charging: true), backlightLevel: 0) == [.restoreBacklight(level: 3)])
+}
+
+@Test func userOverrideStopsBacklightOff() {
+    var policy = LowBatteryPolicy()
+    #expect(policy.update(battery(15), backlightLevel: 4) == [.notifyLow(percent: 15), .backlightOff(savedLevel: 4)])
+    policy.userChangedBacklight()
+    #expect(policy.userOverride && policy.savedBacklightLevel == nil)
+    #expect(policy.update(battery(14), backlightLevel: 4) == [])
+}
+
+@Test func chargingClearsUserOverride() {
+    var policy = LowBatteryPolicy()
+    _ = policy.update(battery(15), backlightLevel: 4)
+    policy.userChangedBacklight()
+    #expect(policy.update(battery(16, charging: true), backlightLevel: 4) == [])
+    #expect(!policy.userOverride)
+    #expect(policy.update(battery(15), backlightLevel: 4) == [.notifyLow(percent: 15), .backlightOff(savedLevel: 4)])
+}
+
+@Test func userTurnsBacklightOnWhileLow() {
+    var policy = LowBatteryPolicy()
+    // Backlight was already off (by the user) when the battery got low.
+    #expect(policy.update(battery(15), backlightLevel: 0) == [.notifyLow(percent: 15)])
+    policy.userChangedBacklight()
+    #expect(policy.update(battery(15), backlightLevel: 3) == [])
+}
+
+@Test func userChangeWhileNotLowIsNotAnOverride() {
+    var policy = LowBatteryPolicy()
+    _ = policy.update(battery(50), backlightLevel: 3)
+    policy.userChangedBacklight()
+    #expect(!policy.userOverride)
+    #expect(policy.update(battery(15), backlightLevel: 3) == [.notifyLow(percent: 15), .backlightOff(savedLevel: 3)])
+}
+
+@Test func restoreFailedKeepsLevelForRetry() {
+    var policy = LowBatteryPolicy()
+    _ = policy.update(battery(15), backlightLevel: 4)
+    #expect(policy.update(battery(30), backlightLevel: 0) == [.restoreBacklight(level: 4)])
+    #expect(policy.savedBacklightLevel == nil)
+    policy.restoreFailed(level: 4)
+    #expect(policy.savedBacklightLevel == 4)
+    #expect(policy.update(battery(30), backlightLevel: 0) == [.restoreBacklight(level: 4)])
+    // A level saved meanwhile is not overwritten.
+    policy.restoreFailed(level: 4)
+    policy.restoreFailed(level: 2)
+    #expect(policy.savedBacklightLevel == 4)
 }
