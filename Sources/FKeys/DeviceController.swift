@@ -477,7 +477,12 @@ final class DeviceController {
                 backlightRereadAgain = false
                 guard let config = try? await backlight.config() else { return }
                 // A pending level write owns the optimistic level; this read may predate it.
-                if backlight.isWritingLevel { continue }
+                // Read again once it is written (config() queues behind the write), so a real
+                // F4/F5 change during the write is not lost.
+                if backlight.isWritingLevel {
+                    backlightRereadAgain = true
+                    continue
+                }
                 let changed = config.isEnabled != state.backlightEnabled || Int(config.level) != state.backlightLevel
                 applyBacklight(config)
                 if changed {
@@ -537,11 +542,11 @@ final class DeviceController {
                 state.backlightLevel = level
             } catch {
                 log.error("battery saving: restore backlight failed: \(String(describing: error), privacy: .public)")
+                // Retried on the next battery event or reconnect. No re-read here: it re-runs the
+                // policy, which would retry the restore at once and loop while the write keeps failing.
+                // State was not changed optimistically, so there is nothing to roll back.
                 policy.restoreFailed(level: level)
                 savePolicyState()
-                // Not when unresponsive: the re-read would fail at once and retry the restore in a loop.
-                guard device.isConnected, device.isResponsive else { return }
-                await readDeviceState()
             }
         }
     }
