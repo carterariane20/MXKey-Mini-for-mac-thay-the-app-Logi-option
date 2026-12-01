@@ -76,19 +76,28 @@ struct SettingsView: View {
 /// The tabs as a glowing pill toolbar: hover glows blue, the current tab glows coral.
 private struct SettingsTabBar: View {
     @Binding var selection: SettingsTab
+    /// The coral selection glow is one view that slides from the old tab to the new one.
+    @Namespace private var glow
 
     var body: some View {
         GlowBar {
             ForEach(SettingsTab.allCases) { tab in
                 let selected = tab == selection
-                Button { withAnimation(Glow.selectAnimation) { selection = tab } } label: {
-                    GlowCell(isOn: selected, width: 104, height: Glow.barHeight) {
+                Button { withAnimation(Glow.slideAnimation) { selection = tab } } label: {
+                    GlowCell(width: 104, height: Glow.barHeight, hoverGlow: !selected) {
                         HStack(spacing: 6) {
                             Image(systemName: tab.symbol)
                             Text(tab.title)
                         }
                         .font(.system(size: 13, weight: selected ? .semibold : .regular))
                         .foregroundStyle(selected ? Glow.text : Glow.textSecondary)
+                    }
+                    .background {
+                        if selected {
+                            GlowLayer(color: Glow.coral)
+                                .matchedGeometryEffect(id: "selection", in: glow)
+                                .allowsHitTesting(false)
+                        }
                     }
                 }
                 .buttonStyle(.plain)

@@ -42,6 +42,8 @@ enum Glow {
     static let hoverAnimation = Animation.easeOut(duration: 0.15)
     /// Hover blue to selected coral, and tab changes.
     static let selectAnimation = Animation.easeInOut(duration: 0.28)
+    /// The tab bar's selection glow sliding to a new tab.
+    static let slideAnimation = Animation.spring(duration: 0.35, bounce: 0.15)
 }
 
 // MARK: - Glow state
@@ -90,7 +92,8 @@ struct GlowBackdrop: View {
     }
 }
 
-private struct GlowLayer: View {
+/// One glow (radial light + underline) in `color`.
+struct GlowLayer: View {
     let color: Color
 
     var body: some View {
@@ -125,13 +128,15 @@ struct GlowCell<Content: View>: View {
     var height: CGFloat
     var chrome: CGFloat?
     var onHover: ((Bool) -> Void)?
+    /// false: no blue hover glow (e.g. a tab whose selection glow is drawn by its bar).
+    var hoverGlow = true
     @ViewBuilder var content: Content
 
     @State private var hovered = false
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.glowForcedHover) private var forcedHover
 
-    private var state: GlowState { GlowState(isOn: isOn, hovered: hovered || forcedHover, enabled: isEnabled) }
+    private var state: GlowState { GlowState(isOn: isOn, hovered: hoverGlow && (hovered || forcedHover), enabled: isEnabled) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: chrome ?? 0, style: .continuous)
