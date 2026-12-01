@@ -18,6 +18,8 @@ final class DeviceController {
     private let battery: BatteryMonitor
     private let performer: ActionPerformer
     private var policy: LowBatteryPolicy
+    private var alerts = HiddenIconAlerts()
+    private var disconnectTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
     /// Last non-zero level, used when the backlight is switched back on.
     private var lastLitLevel = 1 {
@@ -97,6 +99,8 @@ final class DeviceController {
     /// MXKey Mini quits (diverts otherwise last until the keyboard reconnects).
     func shutdown() async {
         isQuitting = true
+        alerts.quitting()
+        disconnectTask?.cancel()
         performer.releaseAll()
         syncTask?.cancel()
         await syncTask?.value
@@ -120,18 +124,22 @@ final class DeviceController {
     private func connectionChanged(_ connected: Bool) {
         state.isConnected = connected
         updateDeviceProblem()
+        if alerts.connectionChanged(connected) { armDisconnectTimer() }
         guard connected else {
             performer.releaseAll()
             syncTask?.cancel()
             applied = [:]
             backlightKnown = false
             state.divertFailures = []
+            post(alerts.divertFailuresChanged(isEmpty: true, iconHidden: !state.showMenuBarIcon))
             state.batteryPercent = nil
             state.isCharging = false
             log.info("keyboard disconnected")
             return
         }
         log.info("keyboard connected")
+        disconnectTask?.cancel()
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["alert-disconnected"])
         // Diverts first, so the first key press after a reconnect already reaches MXKey Mini.
         scheduleSync(full: true)
         Task { @MainActor in
@@ -186,6 +194,7 @@ final class DeviceController {
             }
         }
         state.divertFailures = failed
+        post(alerts.divertFailuresChanged(isEmpty: failed.isEmpty, iconHidden: !state.showMenuBarIcon))
     }
 
     /// After a Mac wake the keyboard may have dropped its (temporary) diverts without a reconnect.
@@ -266,6 +275,9 @@ final class DeviceController {
         observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.didWake() }
         })
+        observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.alerts.willSleep() }
+        })
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
             observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkLogiOptions() }
@@ -297,6 +309,7 @@ final class DeviceController {
 
     private func didWake() {
         log.info("Mac woke")
+        if alerts.didWake(now: Date()) { armDisconnectTimer() }
         performer.releaseAll()
         reprog.releaseAll()
         device.resetResponsiveness()
@@ -327,6 +340,7 @@ final class DeviceController {
         } else {
             state.deviceProblem = nil
         }
+        post(alerts.problemChanged(state.deviceProblem, iconHidden: !state.showMenuBarIcon))
     }
 
     private func checkLogiOptions() {
@@ -575,5 +589,41 @@ final class DeviceController {
         content.sound = .default
         let request = UNNotificationRequest(identifier: "low-battery", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    // MARK: Alerts while the menu bar icon is hidden
+
+    /// Posts the alert once the keyboard has stayed disconnected for the delay.
+    private func armDisconnectTimer() {
+        disconnectTask?.cancel()
+        disconnectTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(HiddenIconAlerts.disconnectDelay))
+            guard !Task.isCancelled, let self else { return }
+            post(alerts.disconnectTimerFired(iconHidden: !state.showMenuBarIcon, now: Date()))
+        }
+    }
+
+    private func post(_ list: [HiddenIconAlerts.Alert]) {
+        for alert in list {
+            let content = UNMutableNotificationContent()
+            let identifier: String
+            switch alert {
+            case .error(let text):
+                identifier = "alert-error"
+                content.title = "MXKey Mini gặp lỗi"
+                content.body = text
+            case .divertFailed:
+                identifier = "alert-divert"
+                content.title = "MXKey Mini"
+                content.body = "Có phím không gán được. Mở lại MXKey Mini để xem."
+            case .disconnected:
+                identifier = "alert-disconnected"
+                content.title = "Bàn phím mất kết nối"
+                content.body = "\(state.deviceName) đã ngắt kết nối."
+            }
+            log.info("alert \(identifier, privacy: .public)")
+            content.sound = .default
+            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+        }
     }
 }
