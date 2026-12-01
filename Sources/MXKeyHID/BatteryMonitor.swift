@@ -19,6 +19,8 @@ public final class BatteryMonitor {
         self.device = device
         device.addNotificationHandler { [weak self] message in self?.handle(message) }
         device.addConnectionHandler { [weak self] connected in
+            // Unknown while away, so the first reading after a reconnect is reported even if unchanged.
+            if !connected { self?.status = nil }
             guard connected, let self, self.refreshesOnConnect else { return }
             Task { @MainActor in await self.refresh() }
         }

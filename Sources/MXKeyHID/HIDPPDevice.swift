@@ -288,10 +288,10 @@ public final class HIDPPDevice {
     /// When no device is open: tries every currently matching device (an earlier open may have
     /// failed for lack of Input Monitoring or because another app had exclusive access, or a
     /// new device ref matched before the old one was removed). Cheap; call on wake / app activation.
-    public func retryOpen() {
+    public func retryOpen(excluding gone: IOHIDDevice? = nil) {
         guard started, device == nil,
               let devices = IOHIDManagerCopyDevices(manager) as? Set<IOHIDDevice> else { return }
-        for candidate in devices {
+        for candidate in devices where gone.map({ !CFEqual($0, candidate) }) ?? true {
             matched(candidate)
             if device != nil { return }
         }
@@ -335,7 +335,8 @@ public final class HIDPPDevice {
         onDisconnect?()
         for handler in connectionHandlers { handler(false) }
         // Another matching ref (e.g. the same keyboard re-matched first) may already be there.
-        retryOpen()
+        // Not the removed one: opening it fails (kIOReturnBadArgument) and would show as an error.
+        retryOpen(excluding: device)
     }
 
     private func close(_ device: IOHIDDevice) {
