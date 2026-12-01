@@ -42,7 +42,8 @@ public struct ChargeAlerts: Sendable {
             // A new session. Already past 80 % on its first reading: no 80 % alert.
             firedStarted = true
             fired80 = reached
-            alerts.append(.started(percent: status.percent))
+            // Plugged in while already full: the full alert alone says it.
+            if !status.isFull { alerts.append(.started(percent: status.percent)) }
         }
         if status.isFull, !firedFull {
             firedFull = true

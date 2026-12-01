@@ -110,3 +110,9 @@ private func reading(_ percent: Int, _ charging: BatteryStatus.Charging = .charg
     #expect(alerts.update(reading(50, .error)) == [])
     #expect(alerts.update(reading(50)) == [.started(percent: 50)])
 }
+
+@Test func pluggedInAlreadyFullPostsOnlyFull() {
+    var alerts = ChargeAlerts()
+    #expect(alerts.update(reading(100, .discharging)) == [])
+    #expect(alerts.update(reading(100, .full)) == [.full])
+}
