@@ -1,6 +1,5 @@
 import AppKit
 import MXKeyKit
-import ServiceManagement
 import SwiftUI
 
 enum SettingsTab: String, CaseIterable, Identifiable {
@@ -497,26 +496,9 @@ private struct BatterySettings: View {
 private struct GeneralSettings: View {
     @Environment(AppState.self) private var state
 
-    private var launchAtLoginValue: String {
-        if state.launchAtLogin { return "Luôn bật" }
-        return state.launchAtLoginNeedsApproval ? "Cần cho phép" : "Chưa bật"
-    }
-
     var body: some View {
         @Bindable var state = state
         Form {
-            Section {
-                LabeledContent("Mở khi đăng nhập", value: launchAtLoginValue)
-                if let message = state.launchAtLoginMessage {
-                    HStack {
-                        Label(message, systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Mở Mục đăng nhập") { SMAppService.openSystemSettingsLoginItems() }
-                    }
-                }
-            }
-
             Section {
                 Toggle("Hiện thông báo Caps Lock", isOn: $state.capsLockHUDEnabled)
             }
@@ -550,10 +532,9 @@ private struct GeneralSettings: View {
                 SettingsFooter("Thay thế Logi Options+ cho bàn phím MX Keys Mini.")
             }
         }
-        .onAppear { state.refreshPermissions(); state.refreshLaunchAtLogin() }
+        .onAppear { state.refreshPermissions() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             state.refreshPermissions()
-            state.refreshLaunchAtLogin()
         }
     }
 

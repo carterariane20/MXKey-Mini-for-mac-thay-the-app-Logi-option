@@ -284,7 +284,11 @@ final class DeviceController {
                 guard let self else { return }
                 if self.device.lastOpenError != nil { self.device.retryOpen() }
                 self.checkLogiOptions()
-                if self.device.isConnected, !self.isSyncing { self.verifyDiverts() }
+                if self.device.isConnected, !self.isSyncing {
+                    // Writes refused for a while (e.g. a password dialog turns on secure input:
+                    // kIOReturnNotPermitted) are retried here instead of waiting for the menu.
+                    if self.state.divertFailures.isEmpty { self.verifyDiverts() } else { self.retryFailedDiverts() }
+                }
             }
         }
         RunLoop.main.add(timer, forMode: .common)

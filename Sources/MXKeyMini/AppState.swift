@@ -67,10 +67,6 @@ final class AppState {
     var showSettingsOnLaunch: Bool {
         didSet { defaults.set(showSettingsOnLaunch, forKey: Keys.showSettings) }
     }
-    private(set) var launchAtLogin = false
-    /// Set when login-item registration failed or needs approval in System Settings.
-    private(set) var launchAtLoginMessage: String?
-    private(set) var launchAtLoginNeedsApproval = false
     var hasAccessibility = false
     var hasInputMonitoring = false
 
@@ -103,7 +99,6 @@ final class AppState {
         showMenuBarIcon = defaults.object(forKey: Keys.showIcon) as? Bool ?? true
         showSettingsOnLaunch = defaults.object(forKey: Keys.showSettings) as? Bool ?? false
         keyMap = KeyMapStore(defaults: defaults).load()
-        refreshLaunchAtLogin()
         refreshPermissions()
     }
 
@@ -160,29 +155,23 @@ final class AppState {
 
     // MARK: System state
 
-    /// The app always starts at login. When the user turned it off in System Settings only they can allow it again.
+    /// The app always starts at login (no setting). Only the installed copy registers, so a test
+    /// build elsewhere never becomes the login item. If the user switched it off in System Settings
+    /// (`.requiresApproval`) only they can switch it back on.
     func ensureLaunchAtLogin() {
-        let status = SMAppService.mainApp.status
-        if status != .enabled && status != .requiresApproval {
-            launchAtLoginMessage = nil
-            do {
-                try SMAppService.mainApp.register()
-            } catch {
-                log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
-                launchAtLoginMessage = "Không thể bật mở khi đăng nhập: \(error.localizedDescription)"
-            }
+        guard Bundle.main.bundlePath.hasPrefix("/Applications/") else {
+            log.info("not in /Applications: login item left alone")
+            return
         }
-        refreshLaunchAtLogin()
-    }
-
-    func refreshLaunchAtLogin() {
-        let status = SMAppService.mainApp.status
-        launchAtLogin = status == .enabled
-        launchAtLoginNeedsApproval = status == .requiresApproval
-        if launchAtLoginNeedsApproval {
-            launchAtLoginMessage = "Cần bật MXKey Mini trong Cài đặt hệ thống > Chung > Mục đăng nhập."
-        } else if launchAtLoginMessage?.hasPrefix("Cần bật") == true {
-            launchAtLoginMessage = nil
+        switch SMAppService.mainApp.status {
+        case .enabled:
+            return
+        case .requiresApproval:
+            log.error("login item is off in System Settings > General > Login Items")
+        default:
+            do { try SMAppService.mainApp.register() } catch {
+                log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 
