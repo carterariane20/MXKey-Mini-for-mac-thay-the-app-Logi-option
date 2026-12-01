@@ -30,6 +30,14 @@ struct MXKeyMiniApp: App {
                 .environment(delegate.state)
         }
         .windowResizability(.contentSize)
+        .commands {
+            // The app never quits from the UI (it must keep running): ⌘Q only closes the window.
+            // Logout, restart and `kill` still quit through applicationShouldTerminate.
+            CommandGroup(replacing: .appTermination) {
+                Button("Đóng cửa sổ") { NSApp.keyWindow?.close() }
+                    .keyboardShortcut("q")
+            }
+        }
     }
 }
 

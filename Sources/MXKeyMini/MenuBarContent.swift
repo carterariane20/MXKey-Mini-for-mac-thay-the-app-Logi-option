@@ -104,7 +104,7 @@ struct MenuBarLabel: View {
 /// The menu bar panel: status card, warnings, and a glowing pill toolbar with a tooltip under it.
 struct MenuBarContent: View {
     enum Item: Hashable {
-        case fnLock, lowerBacklight, raiseBacklight, settings, quit
+        case fnLock, lowerBacklight, raiseBacklight, settings, hide
     }
 
     @Environment(AppState.self) private var state
@@ -246,13 +246,13 @@ struct MenuBarContent: View {
                 }
                 .keyboardShortcut(",")
 
+                // The app always runs in the background: this hides it from the menu bar, never quits.
                 Button {
                     panel.close()
-                    NSApp.terminate(nil)
+                    state.showMenuBarIcon = false
                 } label: {
-                    cell(.quit) { symbol("power") }
+                    cell(.hide) { symbol("eye.slash") }
                 }
-                .keyboardShortcut("q")
             }
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
@@ -300,7 +300,7 @@ struct MenuBarContent: View {
         case .lowerBacklight: return "Giảm đèn nền · \(level)"
         case .raiseBacklight: return "Tăng đèn nền · \(level)"
         case .settings: return "Cài đặt… (⌘,)"
-        case .quit: return "Thoát MXKey Mini (⌘Q)"
+        case .hide: return "Ẩn khỏi thanh menu (mở lại app để hiện)"
         }
     }
 }
