@@ -424,7 +424,7 @@ private struct BacklightSettings: View {
                 .disabled(!state.backlightEnabled)
             } footer: {
                 VStack(alignment: .leading, spacing: 4) {
-                    SettingsFooter("Chọn mức lớn hơn 0 để bật đèn nền. Lưu trong bàn phím, áp dụng cho mọi máy.")
+                    SettingsFooter("Lưu trong bàn phím, áp dụng cho mọi máy.")
                     SettingsFooter("Bàn phím không có cảm biến ánh sáng nên không tự chỉnh độ sáng.")
                 }
             }
