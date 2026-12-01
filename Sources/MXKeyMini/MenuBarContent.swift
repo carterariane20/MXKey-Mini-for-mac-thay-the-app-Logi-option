@@ -257,8 +257,6 @@ struct MenuBarContent: View {
             .buttonStyle(.plain)
             .frame(maxWidth: .infinity)
 
-            // Room for the tooltip, so the panel never resizes on hover.
-            Color.clear.frame(height: 32)
         }
         .overlayPreferenceValue(ToolbarAnchorKey.self) { anchors in
             GeometryReader { proxy in
@@ -267,7 +265,8 @@ struct MenuBarContent: View {
                     let width = proxy.size.width
                     GlowTooltip(text: tooltip(for: hovered))
                         .alignmentGuide(.leading) { d in -min(max(rect.midX - d.width / 2, 0), width - d.width) }
-                        .alignmentGuide(.top) { _ in -(rect.maxY + 6) }
+                        // Drawn over the content above the toolbar: no space is reserved for it.
+                        .alignmentGuide(.top) { d in -(rect.minY - d.height - 6) }
                         .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
                         .allowsHitTesting(false)
                         .transition(.opacity)

@@ -53,7 +53,17 @@ struct SettingsView: View {
         VStack(spacing: 0) {
             SettingsTabBar(selection: $tab)
                 .padding(.top, 8)
-            SettingsTabContent(tab: tab)
+            // All tabs are laid out (only the current one shown), so the window keeps the tallest
+            // tab's height and does not jump when switching; tabs cross-fade.
+            ZStack(alignment: .top) {
+                ForEach(SettingsTab.allCases) { item in
+                    let current = item == tab
+                    SettingsTabContent(tab: item)
+                        .opacity(current ? 1 : 0)
+                        .allowsHitTesting(current)
+                        .accessibilityHidden(!current)
+                }
+            }
         }
         .frame(width: settingsWidth)
         .background(Glow.window)
@@ -71,7 +81,7 @@ private struct SettingsTabBar: View {
         GlowBar {
             ForEach(SettingsTab.allCases) { tab in
                 let selected = tab == selection
-                Button { selection = tab } label: {
+                Button { withAnimation(Glow.selectAnimation) { selection = tab } } label: {
                     GlowCell(isOn: selected, width: 104, height: Glow.barHeight) {
                         HStack(spacing: 6) {
                             Image(systemName: tab.symbol)

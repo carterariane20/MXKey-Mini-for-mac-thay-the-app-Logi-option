@@ -40,6 +40,8 @@ enum Glow {
     static let sectionSpacing: CGFloat = 18
     static let disabledOpacity = 0.38
     static let hoverAnimation = Animation.easeOut(duration: 0.15)
+    /// Hover blue to selected coral, and tab changes.
+    static let selectAnimation = Animation.easeInOut(duration: 0.28)
 }
 
 // MARK: - Glow state
@@ -74,32 +76,43 @@ extension EnvironmentValues {
 }
 
 /// Soft radial glow filling the view, with a short glowing underline on the bottom edge.
+/// The blue (hover) and coral (on) glows are separate layers that cross-fade, so hover → on
+/// changes colour smoothly instead of switching at once.
 struct GlowBackdrop: View {
     let state: GlowState
 
     var body: some View {
-        if let color = state.color {
-            GeometryReader { geo in
-                let size = geo.size
-                ZStack(alignment: .bottom) {
-                    Ellipse()
-                        .fill(RadialGradient(
-                            stops: [.init(color: color.mix(with: .white, by: 0.35).opacity(Glow.glowCore), location: 0),
-                                    .init(color: color.opacity(0.45), location: 0.45),
-                                    .init(color: color.opacity(0), location: 1)],
-                            center: .init(x: 0.5, y: 0.6), startRadius: 0,
-                            endRadius: max(size.width, size.height) * 0.55))
-                        .frame(width: min(size.width * 1.05, 84), height: size.height * 1.2)
-                        .blur(radius: Glow.glowBlur)
-                    Capsule()
-                        .fill(color.mix(with: .white, by: 0.35))
-                        .frame(width: min(Glow.underlineWidth, size.width * 0.6), height: Glow.underlineHeight)
-                        .shadow(color: color, radius: 3)
-                        .shadow(color: color.opacity(0.8), radius: 7)
-                }
-                .frame(width: size.width, height: size.height, alignment: .bottom)
+        ZStack {
+            GlowLayer(color: Glow.blue).opacity(state == .hover ? 1 : 0)
+            GlowLayer(color: Glow.coral).opacity(state == .on ? 1 : 0)
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct GlowLayer: View {
+    let color: Color
+
+    var body: some View {
+        GeometryReader { geo in
+            let size = geo.size
+            ZStack(alignment: .bottom) {
+                Ellipse()
+                    .fill(RadialGradient(
+                        stops: [.init(color: color.mix(with: .white, by: 0.35).opacity(Glow.glowCore), location: 0),
+                                .init(color: color.opacity(0.45), location: 0.45),
+                                .init(color: color.opacity(0), location: 1)],
+                        center: .init(x: 0.5, y: 0.6), startRadius: 0,
+                        endRadius: max(size.width, size.height) * 0.55))
+                    .frame(width: min(size.width * 1.05, 84), height: size.height * 1.2)
+                    .blur(radius: Glow.glowBlur)
+                Capsule()
+                    .fill(color.mix(with: .white, by: 0.35))
+                    .frame(width: min(Glow.underlineWidth, size.width * 0.6), height: Glow.underlineHeight)
+                    .shadow(color: color, radius: 3)
+                    .shadow(color: color.opacity(0.8), radius: 7)
             }
-            .allowsHitTesting(false)
+            .frame(width: size.width, height: size.height, alignment: .bottom)
         }
     }
 }
@@ -136,7 +149,7 @@ struct GlowCell<Content: View>: View {
             }
             .contentShape(shape)
             .opacity(isEnabled ? 1 : Glow.disabledOpacity)
-            .animation(Glow.hoverAnimation, value: state)
+            .animation(state == .on ? Glow.selectAnimation : Glow.hoverAnimation, value: state)
             .onHover { inside in
                 hovered = inside
                 onHover?(inside)
