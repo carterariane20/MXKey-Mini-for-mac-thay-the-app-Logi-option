@@ -100,6 +100,37 @@ private let sampleActions: [KeyAction] = [
     for a in all { #expect(!a.displayName.isEmpty) }
     #expect(Set(KeyAction.builtInChoices.map(\.displayName)).count == KeyAction.builtInChoices.count)
     for key in MXKeysMini.keys { #expect(KeyAction.builtInChoices.contains(key.defaultAction)) }
+    #expect(KeyAction.lockScreen.displayName == "Khóa màn hình")
+}
+
+@Test func moonKeyOffersSleepLockScreenNothing() {
+    #expect(KeyAction.moonKeyChoices == [.sleep, .lockScreen, .nothing])
+    #expect(KeyMap.defaults.action(for: MXKeysMini.moonCID) == .sleep)
+    #expect(!KeyAction.builtInChoices.contains(.lockScreen))
+    #expect(KeyMap.defaults.divertedCIDs().contains(MXKeysMini.moonCID))
+    var map = KeyMap.defaults
+    map.set(.lockScreen, for: MXKeysMini.moonCID)
+    #expect(map.shouldDivert(cid: MXKeysMini.moonCID))
+    #expect(map.shouldDivert(cid: MXKeysMini.moonCID, leavingNativeKeys: false))
+    #expect(Set(KeyAction.moonKeyChoices.map(\.displayName)).count == 3)
+}
+
+@Test func savedMoonKeyActionOutsideChoicesLoadsAsSleep() throws {
+    let suite = "MXKeyMiniMoonKeyTests"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let store = KeyMapStore(defaults: defaults)
+    var saved = KeyMap.defaults
+    saved.set(.functionKey(number: 3), for: MXKeysMini.moonCID)
+    saved.set(.mute, for: 231)
+    store.save(saved)
+    let loaded = store.load()
+    #expect(loaded.action(for: MXKeysMini.moonCID) == .sleep)
+    #expect(loaded.action(for: 231) == .mute)
+    // A valid choice is kept.
+    saved.set(.lockScreen, for: MXKeysMini.moonCID)
+    store.save(saved)
+    #expect(store.load().action(for: MXKeysMini.moonCID) == .lockScreen)
 }
 
 @Test func defaultDivertSets() {

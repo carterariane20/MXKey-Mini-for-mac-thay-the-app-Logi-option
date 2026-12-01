@@ -230,6 +230,18 @@ private struct KeyActionEditor: View {
     }
 
     var body: some View {
+        if key.cid == MXKeysMini.moonCID {
+            Picker("Chức năng", selection: Binding(get: { current }, set: { state.setAction($0, for: key.cid) })) {
+                ForEach(KeyAction.moonKeyChoices, id: \.self) { action in
+                    Text(action == .sleep ? "Ngủ" : action.displayName).tag(action)
+                }
+            }
+        } else {
+            fullEditor
+        }
+    }
+
+    @ViewBuilder private var fullEditor: some View {
         Picker("Chức năng", selection: Binding(get: { currentTag }, set: { choose($0) })) {
             ForEach(Array(Self.builtIns.enumerated()), id: \.offset) { index, action in
                 Text(action.displayName).tag(index)
@@ -385,14 +397,6 @@ private struct BacklightSettings: View {
             DisconnectedNotice()
 
             Section {
-                Toggle("Bật đèn nền", isOn: Binding(
-                    get: { state.backlightEnabled }, set: { state.setBacklightEnabled($0) }))
-            } footer: {
-                SettingsFooter("Lưu trong bàn phím, áp dụng cho mọi máy.")
-            }
-            .disabled(!state.isConnected)
-
-            Section {
                 LabeledContent("Độ sáng") {
                     Picker("Độ sáng", selection: Binding(
                         get: { state.backlightLevel }, set: { state.setBacklightLevel($0) })) {
@@ -402,7 +406,6 @@ private struct BacklightSettings: View {
                     .labelsHidden()
                     .frame(width: 260)
                 }
-                .disabled(!state.backlightEnabled)
 
                 LabeledContent("Thời gian sáng sau khi rút tay") {
                     HStack {
@@ -420,7 +423,10 @@ private struct BacklightSettings: View {
                 }
                 .disabled(!state.backlightEnabled)
             } footer: {
-                SettingsFooter("Bàn phím không có cảm biến ánh sáng nên không tự chỉnh độ sáng.")
+                VStack(alignment: .leading, spacing: 4) {
+                    SettingsFooter("Chọn mức lớn hơn 0 để bật đèn nền. Lưu trong bàn phím, áp dụng cho mọi máy.")
+                    SettingsFooter("Bàn phím không có cảm biến ánh sáng nên không tự chỉnh độ sáng.")
+                }
             }
             .disabled(!state.isConnected)
 

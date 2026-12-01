@@ -357,6 +357,9 @@ public struct BatteryStatus: Equatable, Sendable {
 
     /// On external power (charging or already full).
     public var isCharging: Bool { charging != .discharging && charging != .error }
+
+    /// Charging finished (0x1004 status 3, 0x1000 status 3).
+    public var isFull: Bool { charging == .full }
 }
 
 /// UNIFIED_BATTERY (0x1004) getStatus (fn1) and battery event (fn0, swId 0):

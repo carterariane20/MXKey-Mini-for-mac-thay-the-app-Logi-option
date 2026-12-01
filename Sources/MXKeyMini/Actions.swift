@@ -119,6 +119,8 @@ final class ActionPerformer {
             // shortcut in System Settings > Keyboard > Dictation and map the key to .shortcut.
             postKey(176, flags: [])
         case .sleep: sleepSystem()
+        // macOS's own Lock Screen shortcut: ⌃⌘Q.
+        case .lockScreen: postKey(12, flags: [.maskControl, .maskCommand])
         case .firmwareDefault, .nothing: break
         case .functionKey(let n): if let code = Self.functionKeyCodes[n] { postKey(code, flags: []) }
         case .openApp(let path):

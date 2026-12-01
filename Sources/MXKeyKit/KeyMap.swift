@@ -20,6 +20,16 @@ public struct KeyMap: Codable, Equatable, Sendable {
 
     public mutating func resetToDefaults() { self = .defaults }
 
+    /// The moon key only offers `KeyAction.moonKeyChoices`: anything else saved by an older
+    /// version falls back to `.sleep`.
+    func sanitized() -> KeyMap {
+        var map = self
+        if let action = map.actions[MXKeysMini.moonCID], !KeyAction.moonKeyChoices.contains(action) {
+            map.actions[MXKeysMini.moonCID] = .sleep
+        }
+        return map
+    }
+
     /// What the firmware itself sends for a key when it is not diverted, where that equals one
     /// of our actions. F7/F8/F9/moon are left out: their firmware functions (emoji, snipping,
     /// mic mute, lock) are not actions MXKey Mini offers.
@@ -115,7 +125,7 @@ public struct KeyMapStore {
         guard let data = defaults.data(forKey: Self.defaultsKey),
               let map = try? JSONDecoder().decode(KeyMap.self, from: data)
         else { return .defaults }
-        return map
+        return map.sanitized()
     }
 
     public func save(_ map: KeyMap) {
@@ -180,6 +190,7 @@ extension KeyAction {
         case .volumeDown: "Giảm âm lượng"
         case .volumeUp: "Tăng âm lượng"
         case .sleep: "Ngủ máy (Sleep)"
+        case .lockScreen: "Khóa màn hình"
         case .firmwareDefault: "Mặc định của bàn phím"
         case .functionKey(let n): "Phím F\(n)"
         case .openApp(let path):
@@ -196,6 +207,9 @@ extension KeyAction {
         .screenshotRegion, .launchpad, .playPause, .mute, .volumeDown, .volumeUp,
         .sleep, .nothing,
     ]
+
+    /// The only actions the moon key offers.
+    public static let moonKeyChoices: [KeyAction] = [.sleep, .lockScreen, .nothing]
 
     // CGEventFlags raw values: shift 0x20000, control 0x40000, option 0x80000, command 0x100000.
     private static func shortcutSymbols(keyCode: UInt16, modifiers: UInt64) -> String {

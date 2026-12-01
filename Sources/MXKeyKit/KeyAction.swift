@@ -13,6 +13,8 @@ public enum KeyAction: Codable, Hashable, Sendable {
     case volumeDown
     case volumeUp
     case sleep
+    /// Lock the screen (macOS's own ⌃⌘Q shortcut). Never firmware-native, so the key is diverted.
+    case lockScreen
     /// Do not divert: the keyboard firmware sends its own default for this key.
     case firmwareDefault
     /// Send the plain F-key (F1…F12) keystroke.
@@ -51,6 +53,8 @@ public struct PhysicalKey: Hashable, Sendable, Identifiable {
 }
 
 public enum MXKeysMini {
+    /// CID of the moon key, which offers only `KeyAction.moonKeyChoices`.
+    public static let moonCID: UInt16 = 285
     public static let vendorID = 0x046D
     public static let productID = 0xB36A
 
@@ -67,6 +71,6 @@ public enum MXKeysMini {
         PhysicalKey(cid: 231, label: "F11", symbol: "speaker.slash", defaultAction: .mute),
         PhysicalKey(cid: 232, label: "F12", symbol: "speaker.wave.1", defaultAction: .volumeDown),
         PhysicalKey(cid: 233, label: "", symbol: "speaker.wave.3", defaultAction: .volumeUp),
-        PhysicalKey(cid: 285, label: "", symbol: "moon", defaultAction: .sleep),
+        PhysicalKey(cid: moonCID, label: "", symbol: "moon", defaultAction: .sleep),
     ]
 }

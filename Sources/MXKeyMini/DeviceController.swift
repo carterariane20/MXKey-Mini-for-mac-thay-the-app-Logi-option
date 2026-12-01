@@ -18,6 +18,7 @@ final class DeviceController {
     private let battery: BatteryMonitor
     private let performer: ActionPerformer
     private var policy: LowBatteryPolicy
+    private var chargeAlerts = ChargeAlerts()
     private var alerts = HiddenIconAlerts()
     private var disconnectTask: Task<Void, Never>?
     private let defaults = UserDefaults.standard
@@ -134,6 +135,7 @@ final class DeviceController {
             post(alerts.divertFailuresChanged(isEmpty: true, iconHidden: !state.showMenuBarIcon))
             state.batteryPercent = nil
             state.isCharging = false
+            chargeAlerts.reset()
             log.info("keyboard disconnected")
             return
         }
@@ -524,6 +526,7 @@ final class DeviceController {
     private func batteryChanged(_ status: BatteryStatus) {
         state.batteryPercent = status.percent
         state.isCharging = status.isCharging
+        for alert in chargeAlerts.update(status) { notifyCharge(alert) }
         evaluateBatteryPolicy()
     }
 
@@ -589,6 +592,28 @@ final class DeviceController {
         content.sound = .default
         let request = UNNotificationRequest(identifier: "low-battery", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request)
+    }
+
+    private func notifyCharge(_ alert: ChargeAlerts.Alert) {
+        let identifier: String
+        let content = UNMutableNotificationContent()
+        switch alert {
+        case .started(let percent):
+            identifier = "charge-started"
+            content.title = "Bàn phím đang sạc"
+            content.body = "\(state.deviceName): \(percent)%"
+        case .reached80:
+            identifier = "charge-80"
+            content.title = "Pin bàn phím đạt 80%"
+            content.body = "\(state.deviceName) đã sạc tới 80%."
+        case .full:
+            identifier = "charge-full"
+            content.title = "Pin bàn phím đã đầy"
+            content.body = "Có thể rút sạc \(state.deviceName)."
+        }
+        log.info("charge alert \(identifier, privacy: .public)")
+        content.sound = .default
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
 
     // MARK: Alerts while the menu bar icon is hidden
