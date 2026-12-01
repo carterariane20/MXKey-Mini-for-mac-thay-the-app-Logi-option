@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import MXKeyKit
 import OSLog
 import SwiftUI
@@ -24,12 +25,6 @@ struct MXKeyMiniApp: App {
                 .environment(delegate.state)
         }
         .menuBarExtraStyle(.window)
-
-        Settings {
-            SettingsView()
-                .environment(delegate.state)
-        }
-        .windowResizability(.contentSize)
         .commands {
             // The app never quits from the UI (it must keep running): ⌘Q only closes the window.
             // Logout, restart and `kill` still quit through applicationShouldTerminate.
@@ -37,6 +32,50 @@ struct MXKeyMiniApp: App {
                 Button("Đóng cửa sổ") { NSApp.keyWindow?.close() }
                     .keyboardShortcut("q")
             }
+            CommandGroup(replacing: .appSettings) {
+                Button("Cài đặt…") { SettingsWindowController.shared.show() }
+                    .keyboardShortcut(",")
+            }
+        }
+    }
+}
+
+/// Settings lives in a plain NSWindow made on demand and released on close, so the SwiftUI
+/// view tree (and its memory) only exists while the window is open.
+@MainActor
+final class SettingsWindowController: NSObject, NSWindowDelegate {
+    static let shared = SettingsWindowController()
+    var state: AppState?
+
+    private var window: NSWindow?
+
+    func show() {
+        NSApp.activate()
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        guard let state else { return }
+        let controller = NSHostingController(rootView: SettingsView(onTitle: { [weak self] in self?.window?.title = $0 }).environment(state))
+        let window = NSWindow(contentViewController: controller)
+        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        window.title = SettingsTab.keys.title
+        self.window = window
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        guard let window else { return }
+        window.delegate = nil
+        window.contentViewController = nil
+        self.window = nil
+        // Give the freed SwiftUI pages back to the system once the window is gone.
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(500))
+            malloc_zone_pressure_relief(nil, 0)
         }
     }
 }
@@ -52,6 +91,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     override init() {
         super.init()
+        SettingsWindowController.shared.state = state
         if environment["MXKEY_SAMPLE"] == "1" || environment["MXKEY_SNAPSHOT"] != nil {
             state.applySampleData()
         }
@@ -74,7 +114,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         CapsLockHUD.demoIfRequested()
 
         if environment["MXKEY_OPEN_SETTINGS"] == "1" {
-            // MenuBarLabel owns `openSettings` and listens for this.
+            // MenuBarLabel listens for this and opens Settings.
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
                 NotificationCenter.default.post(name: .mxkeyOpenSettings, object: nil)
@@ -86,16 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         }
 
         if state.showSettingsOnLaunch {
-            // SwiftUI builds the main menu after launch: wait for it, retry a few times.
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(800))
-                for _ in 0..<5 {
-                    NSApp.activate()
-                    if openSettingsWindow() { return }
-                    try? await Task.sleep(for: .milliseconds(300))
-                }
-                log.error("Settings menu item not found at launch")
-            }
+            SettingsWindowController.shared.show()
         }
 
         // MARK: Device wiring (main session)
@@ -147,27 +178,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// `.terminateLater` runs the loop in the modal panel mode, which is one of the common
     /// modes the HID manager is scheduled in, so the un-divert replies still arrive.
     /// Launching the app again (Spotlight, Finder, `open`) opens Settings; this is the way in while the icon is hidden.
-    /// MenuBarLabel is not rendered then, so trigger the app menu's "Settings…" item instead of `openSettings`.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        NSApp.activate()
-        if !openSettingsWindow() { log.error("Settings menu item not found") }
+        SettingsWindowController.shared.show()
         return false
-    }
-
-    /// Triggers the app menu's "Settings…" item; false when the menu has no such item (yet).
-    @discardableResult
-    private func openSettingsWindow() -> Bool {
-        guard let item = Self.settingsMenuItem(in: NSApp.mainMenu), let menu = item.menu else { return false }
-        menu.performActionForItem(at: menu.index(of: item))
-        return true
-    }
-
-    private static func settingsMenuItem(in menu: NSMenu?) -> NSMenuItem? {
-        for item in menu?.items ?? [] {
-            if item.keyEquivalent == ",", item.keyEquivalentModifierMask == .command { return item }
-            if let found = settingsMenuItem(in: item.submenu) { return found }
-        }
-        return nil
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {

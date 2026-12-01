@@ -44,9 +44,12 @@ private let settingsWidth: CGFloat = 560
 
 struct SettingsView: View {
     @State private var tab: SettingsTab
+    /// Window title: a plain NSWindow does not take `navigationTitle`.
+    private let onTitle: ((String) -> Void)?
 
-    init(initialTab: SettingsTab = .keys) {
+    init(initialTab: SettingsTab = .keys, onTitle: ((String) -> Void)? = nil) {
         _tab = State(initialValue: initialTab)
+        self.onTitle = onTitle
     }
 
     var body: some View {
@@ -68,7 +71,7 @@ struct SettingsView: View {
         .frame(width: settingsWidth)
         .background(Glow.window)
         .background(GlowWindowStyler())
-        .navigationTitle(tab.title)
+        .onChange(of: tab, initial: true) { onTitle?(tab.title) }
         .glowControls()
     }
 }

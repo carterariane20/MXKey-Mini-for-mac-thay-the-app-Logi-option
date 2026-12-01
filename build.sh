@@ -34,6 +34,7 @@ if [[ "$here/Icon/AppIcon.svg" -nt "$icon" ]]; then
 fi
 [[ -f "$icon" ]] && cp "$icon" "$app/Contents/Resources/AppIcon.icns"
 cp "$bin" "$app/Contents/MacOS/$name"
+[[ $config == release ]] && strip -x "$app/Contents/MacOS/$name"
 sed -e "s/__BUILD__/$(date +%Y%m%d%H%M)/" "$here/Info.plist.in" > "$app/Contents/Info.plist"
 xattr -cr "$app"
 codesign --force --sign "$identity" --identifier com.huytam.mxkeymini "$app" 2>&1 | grep -v "replacing existing signature" || true

@@ -58,7 +58,6 @@ extension Notification.Name {
 /// are drawn into a single template image.
 struct MenuBarLabel: View {
     @Environment(AppState.self) private var state
-    @Environment(\.openSettings) private var openSettings
 
     var body: some View {
         HStack(spacing: 3) {
@@ -68,8 +67,7 @@ struct MenuBarLabel: View {
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .mxkeyOpenSettings)) { _ in
-            NSApp.activate()
-            openSettings()
+            SettingsWindowController.shared.show()
         }
     }
 
@@ -108,7 +106,6 @@ struct MenuBarContent: View {
     }
 
     @Environment(AppState.self) private var state
-    @Environment(\.openSettings) private var openSettings
     @State private var hovered: Item?
     @State private var panel = PanelWindow()
     /// Snapshots only: draw this item hovered.
@@ -238,8 +235,7 @@ struct MenuBarContent: View {
                 .disabled(!state.canRaiseBacklight)
 
                 Button {
-                    NSApp.activate()
-                    openSettings()
+                    SettingsWindowController.shared.show()
                     panel.close()
                 } label: {
                     cell(.settings) { symbol("gearshape") }
