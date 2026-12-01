@@ -497,13 +497,16 @@ private struct BatterySettings: View {
 private struct GeneralSettings: View {
     @Environment(AppState.self) private var state
 
+    private var launchAtLoginValue: String {
+        if state.launchAtLogin { return "Luôn bật" }
+        return state.launchAtLoginNeedsApproval ? "Cần cho phép" : "Chưa bật"
+    }
+
     var body: some View {
         @Bindable var state = state
         Form {
             Section {
-                Toggle("Mở khi đăng nhập", isOn: Binding(
-                    get: { state.launchAtLogin || state.launchAtLoginNeedsApproval },
-                    set: { state.setLaunchAtLogin($0) }))
+                LabeledContent("Mở khi đăng nhập", value: launchAtLoginValue)
                 if let message = state.launchAtLoginMessage {
                     HStack {
                         Label(message, systemImage: "exclamationmark.triangle")
@@ -512,10 +515,22 @@ private struct GeneralSettings: View {
                         Button("Mở Mục đăng nhập") { SMAppService.openSystemSettingsLoginItems() }
                     }
                 }
+            }
+
+            Section {
                 Toggle("Hiện thông báo Caps Lock", isOn: $state.capsLockHUDEnabled)
+            }
+
+            Section {
                 Toggle("Hiện biểu tượng trên thanh menu", isOn: $state.showMenuBarIcon)
             } footer: {
                 SettingsFooter("Khi ẩn, mở lại MXKey Mini (Spotlight, Launchpad hoặc Finder) để mở cài đặt.")
+            }
+
+            Section {
+                Toggle("Hiện cửa sổ cài đặt khi mở app", isOn: $state.showSettingsOnLaunch)
+            } footer: {
+                SettingsFooter("Bật: mỗi lần app khởi động (kể cả lúc đăng nhập) cửa sổ cài đặt tự hiện. Tắt: app chạy ngầm.")
             }
 
             Section {

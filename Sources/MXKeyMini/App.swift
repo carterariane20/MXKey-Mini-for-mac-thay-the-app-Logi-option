@@ -73,6 +73,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
         }
 
+        if environment["MXKEY_SAMPLE"] != "1" {
+            state.ensureLaunchAtLogin()
+        }
+
+        if state.showSettingsOnLaunch {
+            // SwiftUI builds the main menu after launch: wait for it, retry a few times.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(800))
+                for _ in 0..<5 {
+                    NSApp.activate()
+                    if openSettingsWindow() { return }
+                    try? await Task.sleep(for: .milliseconds(300))
+                }
+                log.error("Settings menu item not found at launch")
+            }
+        }
+
         // MARK: Device wiring (main session)
         // Sample mode shows fake data only; never touch the real keyboard there.
         if environment["MXKEY_SAMPLE"] != "1" {
@@ -125,12 +142,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
     /// MenuBarLabel is not rendered then, so trigger the app menu's "Settings…" item instead of `openSettings`.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         NSApp.activate()
-        if let item = Self.settingsMenuItem(in: NSApp.mainMenu), let menu = item.menu {
-            menu.performActionForItem(at: menu.index(of: item))
-        } else {
-            log.error("Settings menu item not found")
-        }
+        if !openSettingsWindow() { log.error("Settings menu item not found") }
         return false
+    }
+
+    /// Triggers the app menu's "Settings…" item; false when the menu has no such item (yet).
+    @discardableResult
+    private func openSettingsWindow() -> Bool {
+        guard let item = Self.settingsMenuItem(in: NSApp.mainMenu), let menu = item.menu else { return false }
+        menu.performActionForItem(at: menu.index(of: item))
+        return true
     }
 
     private static func settingsMenuItem(in menu: NSMenu?) -> NSMenuItem? {

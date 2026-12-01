@@ -64,6 +64,9 @@ final class AppState {
     var showMenuBarIcon: Bool {
         didSet { defaults.set(showMenuBarIcon, forKey: Keys.showIcon) }
     }
+    var showSettingsOnLaunch: Bool {
+        didSet { defaults.set(showSettingsOnLaunch, forKey: Keys.showSettings) }
+    }
     private(set) var launchAtLogin = false
     /// Set when login-item registration failed or needs approval in System Settings.
     private(set) var launchAtLoginMessage: String?
@@ -88,6 +91,7 @@ final class AppState {
         static let powerSave = "backlightPowerSave"
         static let capsHUD = "capsLockHUDEnabled"
         static let showIcon = "showMenuBarIcon"
+        static let showSettings = "showSettingsOnLaunch"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -97,6 +101,7 @@ final class AppState {
         backlightPowerSave = defaults.object(forKey: Keys.powerSave) as? Bool ?? true
         capsLockHUDEnabled = defaults.object(forKey: Keys.capsHUD) as? Bool ?? true
         showMenuBarIcon = defaults.object(forKey: Keys.showIcon) as? Bool ?? true
+        showSettingsOnLaunch = defaults.object(forKey: Keys.showSettings) as? Bool ?? false
         keyMap = KeyMapStore(defaults: defaults).load()
         refreshLaunchAtLogin()
         refreshPermissions()
@@ -155,13 +160,17 @@ final class AppState {
 
     // MARK: System state
 
-    func setLaunchAtLogin(_ on: Bool) {
-        launchAtLoginMessage = nil
-        do {
-            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
-        } catch {
-            log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
-            launchAtLoginMessage = "Không thể đổi mục mở khi đăng nhập: \(error.localizedDescription)"
+    /// The app always starts at login. When the user turned it off in System Settings only they can allow it again.
+    func ensureLaunchAtLogin() {
+        let status = SMAppService.mainApp.status
+        if status != .enabled && status != .requiresApproval {
+            launchAtLoginMessage = nil
+            do {
+                try SMAppService.mainApp.register()
+            } catch {
+                log.error("launch at login failed: \(error.localizedDescription, privacy: .public)")
+                launchAtLoginMessage = "Không thể đổi mục mở khi đăng nhập: \(error.localizedDescription)"
+            }
         }
         refreshLaunchAtLogin()
     }
