@@ -1,5 +1,5 @@
 // K375S_FN_INVERSION (0x40A3): whether the top row sends media keys or F1...F12 by default.
-import FKeysKit
+import MXKeyKit
 
 @MainActor
 public final class FnLock {

@@ -51,7 +51,7 @@ extension AppState {
 }
 
 extension Notification.Name {
-    static let fkeysOpenSettings = Notification.Name("com.huytam.fkeys.openSettings")
+    static let mxkeyOpenSettings = Notification.Name("com.huytam.mxkeymini.openSettings")
 }
 
 /// MenuBarExtra labels render one image plus text reliably, so keyboard + battery
@@ -67,7 +67,7 @@ struct MenuBarLabel: View {
                 Text("\(percent)%")
             }
         }
-        .onReceive(NotificationCenter.default.publisher(for: .fkeysOpenSettings)) { _ in
+        .onReceive(NotificationCenter.default.publisher(for: .mxkeyOpenSettings)) { _ in
             NSApp.activate()
             openSettings()
         }

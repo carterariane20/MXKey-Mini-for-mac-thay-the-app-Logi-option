@@ -22,7 +22,7 @@ public struct KeyMap: Codable, Equatable, Sendable {
 
     /// What the firmware itself sends for a key when it is not diverted, where that equals one
     /// of our actions. F7/F8/F9/moon are left out: their firmware functions (emoji, snipping,
-    /// mic mute, lock) are not actions FKeys offers.
+    /// mic mute, lock) are not actions MXKey Mini offers.
     public static let firmwareNativeActions: [UInt16: KeyAction] = [
         226: .backlightDown, 227: .backlightUp, 259: .dictation,
         229: .playPause, 231: .mute, 232: .volumeDown, 233: .volumeUp,
@@ -34,7 +34,7 @@ public struct KeyMap: Codable, Equatable, Sendable {
     /// keeps its own level and sends a 0x1982 event), F10-F12/vol+ reach macOS as media keys.
     public static let leavesFirmwareNativeKeysUndiverted = true
 
-    /// Whether the keyboard must be told to divert this key to FKeys.
+    /// Whether the keyboard must be told to divert this key to MXKey Mini.
     public func shouldDivert(cid: UInt16, leavingNativeKeys: Bool = KeyMap.leavesFirmwareNativeKeysUndiverted) -> Bool {
         let action = action(for: cid)
         if action == .firmwareDefault { return false }

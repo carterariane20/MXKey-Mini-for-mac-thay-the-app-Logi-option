@@ -4,7 +4,7 @@
 set -euo pipefail
 here=${0:A:h}
 name="MXKeyMini"
-scratch="$HOME/Library/Developer/FKeys/build"
+scratch="$HOME/Library/Developer/MXKeyMini/build"
 config=release
 [[ " $* " == *" --debug "* ]] && config=debug
 

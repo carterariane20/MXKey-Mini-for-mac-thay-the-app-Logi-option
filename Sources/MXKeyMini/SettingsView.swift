@@ -1,5 +1,5 @@
 import AppKit
-import FKeysKit
+import MXKeyKit
 import ServiceManagement
 import SwiftUI
 
@@ -215,7 +215,7 @@ private struct KeyActionEditor: View {
 
     // Picker tags: 0..<n built-in action, then the three parameterized kinds.
     private static let builtIns = KeyAction.builtInChoices
-    private static let fKeyTag = builtIns.count
+    private static let functionKeyTag = builtIns.count
     private static let appTag = builtIns.count + 1
     private static let shortcutTag = builtIns.count + 2
 
@@ -223,7 +223,7 @@ private struct KeyActionEditor: View {
 
     private var currentTag: Int {
         switch current {
-        case .functionKey: Self.fKeyTag
+        case .functionKey: Self.functionKeyTag
         case .openApp: Self.appTag
         case .shortcut: Self.shortcutTag
         default: Self.builtIns.firstIndex(of: current) ?? 0
@@ -236,7 +236,7 @@ private struct KeyActionEditor: View {
                 Text(action.displayName).tag(index)
             }
             Divider()
-            Text("Phím F…").tag(Self.fKeyTag)
+            Text("Phím F…").tag(Self.functionKeyTag)
             Text("Mở app…").tag(Self.appTag)
             Text("Phím tắt…").tag(Self.shortcutTag)
         }
@@ -272,7 +272,7 @@ private struct KeyActionEditor: View {
     private func choose(_ tag: Int) {
         recordingShortcut = false
         switch tag {
-        case Self.fKeyTag:
+        case Self.functionKeyTag:
             if case .functionKey = current { return }
             state.setAction(.functionKey(number: 1), for: key.cid)
         case Self.appTag: pickApp()

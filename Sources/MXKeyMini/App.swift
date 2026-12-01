@@ -1,13 +1,13 @@
 import AppKit
-import FKeysKit
+import MXKeyKit
 import OSLog
 import SwiftUI
 import UserNotifications
 
-private let log = Logger(subsystem: "com.huytam.fkeys", category: "app")
+private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "app")
 
 @main
-struct FKeysApp: App {
+struct MXKeyMiniApp: App {
     @NSApplicationDelegateAdaptor private var delegate: AppDelegate
 
     var body: some Scene {
@@ -39,13 +39,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     override init() {
         super.init()
-        if environment["FKEYS_SAMPLE"] == "1" || environment["FKEYS_SNAPSHOT"] != nil {
+        if environment["MXKEY_SAMPLE"] == "1" || environment["MXKEY_SNAPSHOT"] != nil {
             state.applySampleData()
         }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if let dir = environment["FKEYS_SNAPSHOT"] {
+        if let dir = environment["MXKEY_SNAPSHOT"] {
             renderSnapshots(to: URL(fileURLWithPath: dir, isDirectory: true))
             NSApp.terminate(nil)
             return
@@ -60,17 +60,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         trackCapsLockSetting()
         CapsLockHUD.demoIfRequested()
 
-        if environment["FKEYS_OPEN_SETTINGS"] == "1" {
+        if environment["MXKEY_OPEN_SETTINGS"] == "1" {
             // MenuBarLabel owns `openSettings` and listens for this.
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
-                NotificationCenter.default.post(name: .fkeysOpenSettings, object: nil)
+                NotificationCenter.default.post(name: .mxkeyOpenSettings, object: nil)
             }
         }
 
         // MARK: Device wiring (main session)
         // Sample mode shows fake data only; never touch the real keyboard there.
-        if environment["FKEYS_SAMPLE"] != "1" {
+        if environment["MXKEY_SAMPLE"] != "1" {
             let controller = DeviceController(state: state, levelHUD: levelHUD)
             controller.start()
             deviceController = controller

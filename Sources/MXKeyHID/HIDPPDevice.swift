@@ -2,7 +2,7 @@
 import Foundation
 import IOKit.hid
 import os
-import FKeysKit
+import MXKeyKit
 
 public enum HIDPPDeviceError: Error, CustomStringConvertible {
     case notConnected
@@ -68,7 +68,7 @@ public final class HIDPPDevice {
     public var requestTimeout: Duration = .milliseconds(700)
     public var requestAttempts = 4
 
-    private let log = Logger(subsystem: "com.huytam.fkeys", category: "hidpp")
+    private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "hidpp")
     private let manager: IOHIDManager
     private var device: IOHIDDevice?
     /// Input report buffer of the open device; freed on close (and with this object).
@@ -92,7 +92,7 @@ public final class HIDPPDevice {
     private var waiters: [CheckedContinuation<Void, Never>] = []
 
     /// `softwareID` (1...15) must differ per process talking to the keyboard:
-    /// `HIDPP.appSoftwareID` for the app, `HIDPP.probeSoftwareID` for fkeys-probe.
+    /// `HIDPP.appSoftwareID` for the app, `HIDPP.probeSoftwareID` for mxkey-probe.
     public init(softwareID: UInt8, vendorID: Int = MXKeysMini.vendorID, productID: Int = MXKeysMini.productID) {
         precondition((1...15).contains(softwareID), "software ID must be 1...15")
         self.softwareID = softwareID

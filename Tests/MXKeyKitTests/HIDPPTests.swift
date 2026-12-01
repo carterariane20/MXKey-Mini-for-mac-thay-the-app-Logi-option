@@ -1,5 +1,5 @@
 import Testing
-@testable import FKeysKit
+@testable import MXKeyKit
 
 /// Pads params to a 20-byte long report, as the device sends them.
 private func report(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0, count: 20 - head.count) }

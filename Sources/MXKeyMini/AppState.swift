@@ -1,11 +1,11 @@
 import ApplicationServices
-import FKeysKit
+import MXKeyKit
 import Foundation
 import Observation
 import OSLog
 import ServiceManagement
 
-private let log = Logger(subsystem: "com.huytam.fkeys", category: "state")
+private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "state")
 
 /// Everything the UI shows. The device layer writes the plain properties;
 /// the UI calls the `set…` methods, which update optimistically and notify the intent closures.
@@ -97,7 +97,7 @@ final class AppState {
         refreshPermissions()
     }
 
-    /// Fake connected keyboard for screenshots (`FKEYS_SAMPLE=1`).
+    /// Fake connected keyboard for screenshots (`MXKEY_SAMPLE=1`).
     func applySampleData() {
         isConnected = true
         batteryPercent = 35

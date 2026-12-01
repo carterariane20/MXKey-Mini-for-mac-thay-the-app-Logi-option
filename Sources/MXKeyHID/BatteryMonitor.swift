@@ -1,5 +1,5 @@
 // Battery percent and charging state: read on connect, battery events, and a 10-minute poll.
-import FKeysKit
+import MXKeyKit
 import os
 
 @MainActor
@@ -13,7 +13,7 @@ public final class BatteryMonitor {
 
     private let device: HIDPPDevice
     private var pollTask: Task<Void, Never>?
-    private let log = Logger(subsystem: "com.huytam.fkeys", category: "battery")
+    private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "battery")
 
     public init(device: HIDPPDevice) {
         self.device = device

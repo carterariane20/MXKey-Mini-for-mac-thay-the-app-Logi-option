@@ -31,7 +31,7 @@ public enum KeyAction: Codable, Hashable, Sendable {
     }
 }
 
-/// One physical key on the MX Keys Mini top row that FKeys can reassign.
+/// One physical key on the MX Keys Mini top row that MXKey Mini can reassign.
 public struct PhysicalKey: Hashable, Sendable, Identifiable {
     /// Logitech control ID (CID) reported by HID++ feature 0x1B04.
     public let cid: UInt16

@@ -1,5 +1,5 @@
 // BACKLIGHT2 (0x1982) controller: level, on/off, power save, lit duration, level-changed events.
-import FKeysKit
+import MXKeyKit
 import os
 
 @MainActor
@@ -13,7 +13,7 @@ public final class Backlight {
     public private(set) var level: Int?
 
     private let device: HIDPPDevice
-    private let log = Logger(subsystem: "com.huytam.fkeys", category: "backlight")
+    private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "backlight")
     /// Last config read or written; every write starts from it, so a step needs one request.
     private var cached: BacklightConfig?
     /// Read-modify-write operations run one at a time (battery saving, F4/F5 repeat, Settings).

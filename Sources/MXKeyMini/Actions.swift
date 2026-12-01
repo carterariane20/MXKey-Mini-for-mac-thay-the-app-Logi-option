@@ -1,6 +1,6 @@
 import AppKit
 import ApplicationServices
-import FKeysKit
+import MXKeyKit
 import IOKit.pwr_mgt
 import os
 
@@ -26,7 +26,7 @@ final class ActionPerformer {
     /// +1 / -1. Returns false when the level is at its limit, which ends a held-key repeat.
     var backlightStep: ((Int) -> Bool)?
 
-    private let log = Logger(subsystem: "com.huytam.fkeys", category: "action")
+    private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "action")
     private var repeaters: [UInt16: HoldRepeater] = [:]
     private var repeatActions: [UInt16: KeyAction] = [:]
     private var timer: Timer?
@@ -120,7 +120,7 @@ final class ActionPerformer {
             postKey(176, flags: [])
         case .sleep: sleepSystem()
         case .firmwareDefault, .nothing: break
-        case .functionKey(let n): if let code = Self.fKeyCodes[n] { postKey(code, flags: []) }
+        case .functionKey(let n): if let code = Self.functionKeyCodes[n] { postKey(code, flags: []) }
         case .openApp(let path):
             NSWorkspace.shared.openApplication(
                 at: URL(fileURLWithPath: path), configuration: NSWorkspace.OpenConfiguration())
@@ -132,7 +132,7 @@ final class ActionPerformer {
 
     // MARK: Helpers
 
-    private static let fKeyCodes: [Int: CGKeyCode] = [
+    private static let functionKeyCodes: [Int: CGKeyCode] = [
         1: 122, 2: 120, 3: 99, 4: 118, 5: 96, 6: 97, 7: 98, 8: 100, 9: 101, 10: 109, 11: 103, 12: 111,
     ]
 

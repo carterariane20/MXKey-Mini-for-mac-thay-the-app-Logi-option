@@ -3,7 +3,7 @@ import ApplicationServices
 import OSLog
 import SwiftUI
 
-private let log = Logger(subsystem: "com.huytam.fkeys", category: "capslock")
+private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "capslock")
 
 private struct CapsLockHUDView: View {
     let isOn: Bool
@@ -120,9 +120,9 @@ final class CapsLockHUD {
         demoHUD.show(isOn: isOn)
     }
 
-    /// Runs `demo` when `FKEYS_HUD_DEMO=on|off` is set in the environment.
+    /// Runs `demo` when `MXKEY_HUD_DEMO=on|off` is set in the environment.
     static func demoIfRequested() {
-        switch ProcessInfo.processInfo.environment["FKEYS_HUD_DEMO"] {
+        switch ProcessInfo.processInfo.environment["MXKEY_HUD_DEMO"] {
         case "on": demo(true)
         case "off": demo(false)
         default: break

@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import FKeysKit
+@testable import MXKeyKit
 
 @Test func defaultsMatchTable() {
     for key in MXKeysMini.keys {
@@ -31,7 +31,7 @@ private let sampleActions: [KeyAction] = [
 }
 
 private func freshDefaults() -> UserDefaults {
-    let suite = "FKeysTests-\(UUID().uuidString)"
+    let suite = "MXKeyMiniTests-\(UUID().uuidString)"
     let d = UserDefaults(suiteName: suite)!
     d.removePersistentDomain(forName: suite)
     return d
@@ -106,7 +106,7 @@ private func freshDefaults() -> UserDefaults {
 }
 
 @Test func defaultDivertSets() {
-    // Passthrough (the shipped switch): only F7, F8, F9 and moon need FKeys.
+    // Passthrough (the shipped switch): only F7, F8, F9 and moon need MXKey Mini.
     #expect(KeyMap.defaults.divertedCIDs() == [264, 266, 284, 285])
     // Without passthrough: every key but F6.
     let all = KeyMap.defaults.divertedCIDs(leavingNativeKeys: false)

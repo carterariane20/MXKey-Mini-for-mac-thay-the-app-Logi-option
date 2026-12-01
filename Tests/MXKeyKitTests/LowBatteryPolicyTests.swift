@@ -1,5 +1,5 @@
 import Testing
-@testable import FKeysKit
+@testable import MXKeyKit
 
 private func battery(_ percent: Int, charging: Bool = false) -> BatteryStatus {
     BatteryStatus(percent: percent, charging: charging ? .charging : .discharging)

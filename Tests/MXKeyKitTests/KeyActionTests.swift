@@ -1,5 +1,5 @@
 import Testing
-@testable import FKeysKit
+@testable import MXKeyKit
 
 @Test func elevenKeysWithUniqueCIDs() {
     #expect(MXKeysMini.keys.count == 11)

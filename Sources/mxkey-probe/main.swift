@@ -1,15 +1,15 @@
-// fkeys-probe: inspects the MX Keys Mini over HID++ 2.0.
-//   fkeys-probe                         features, controls, battery, backlight, fn inversion
-//   fkeys-probe --listen <s> [cid,...]  divert keys, print DOWN/UP, restore diverts on exit
-//   fkeys-probe --backlight <0-7>       set the backlight level and read it back
-//   fkeys-probe --backlight-info        raw + decoded backlight config and info
-//   fkeys-probe --battery               battery status
-//   fkeys-probe --fnlock on|off|status  on: top row = F1...F12, off: top row = media keys
-//   fkeys-probe --verify-writes         write level / power save / duration / fn lock, read back, restore exactly
-//   fkeys-probe --events <s>            print every notification and getBacklightInfo every 5 s (read-only)
+// mxkey-probe: inspects the MX Keys Mini over HID++ 2.0.
+//   mxkey-probe                         features, controls, battery, backlight, fn inversion
+//   mxkey-probe --listen <s> [cid,...]  divert keys, print DOWN/UP, restore diverts on exit
+//   mxkey-probe --backlight <0-7>       set the backlight level and read it back
+//   mxkey-probe --backlight-info        raw + decoded backlight config and info
+//   mxkey-probe --battery               battery status
+//   mxkey-probe --fnlock on|off|status  on: top row = F1...F12, off: top row = media keys
+//   mxkey-probe --verify-writes         write level / power save / duration / fn lock, read back, restore exactly
+//   mxkey-probe --events <s>            print every notification and getBacklightInfo every 5 s (read-only)
 import Foundation
-import FKeysKit
-import FKeysHID
+import MXKeyKit
+import MXKeyHID
 
 func fail(_ message: String) -> Never {
     FileHandle.standardError.write(Data("error: \(message)\n".utf8))
@@ -18,7 +18,7 @@ func fail(_ message: String) -> Never {
 
 func hexList(_ bytes: [UInt8]) -> String { bytes.map(hex2).joined(separator: " ") }
 
-let usage = "usage: fkeys-probe [--listen <seconds> [cid,...]] [--backlight <0-7>] [--backlight-info] [--battery] [--fnlock on|off|status] [--verify-writes] [--events <seconds>]"
+let usage = "usage: mxkey-probe [--listen <seconds> [cid,...]] [--backlight <0-7>] [--backlight-info] [--battery] [--fnlock on|off|status] [--verify-writes] [--events <seconds>]"
 let arguments = Array(CommandLine.arguments.dropFirst())
 let device = HIDPPDevice(softwareID: HIDPP.probeSoftwareID)
 device.start()

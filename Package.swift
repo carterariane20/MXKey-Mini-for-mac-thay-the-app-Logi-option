@@ -2,20 +2,20 @@
 import PackageDescription
 
 let package = Package(
-    name: "FKeys",
+    name: "MXKeyMini",
     platforms: [.macOS(.v15)],
     products: [
         // The app ships as "MXKey Mini"; the binary (process name) is MXKeyMini.
-        .executable(name: "MXKeyMini", targets: ["FKeys"]),
-        .executable(name: "fkeys-probe", targets: ["fkeys-probe"]),
+        .executable(name: "MXKeyMini", targets: ["MXKeyMini"]),
+        .executable(name: "mxkey-probe", targets: ["mxkey-probe"]),
     ],
     targets: [
         // Pure logic (HID++ packets, key map, battery rules). No AppKit, testable.
-        .target(name: "FKeysKit"),
+        .target(name: "MXKeyKit"),
         // Device I/O over IOKit HID, shared by the app and the probe CLI.
-        .target(name: "FKeysHID", dependencies: ["FKeysKit"]),
-        .executableTarget(name: "FKeys", dependencies: ["FKeysKit", "FKeysHID"]),
-        .executableTarget(name: "fkeys-probe", dependencies: ["FKeysKit", "FKeysHID"]),
-        .testTarget(name: "FKeysKitTests", dependencies: ["FKeysKit"]),
+        .target(name: "MXKeyHID", dependencies: ["MXKeyKit"]),
+        .executableTarget(name: "MXKeyMini", dependencies: ["MXKeyKit", "MXKeyHID"]),
+        .executableTarget(name: "mxkey-probe", dependencies: ["MXKeyKit", "MXKeyHID"]),
+        .testTarget(name: "MXKeyKitTests", dependencies: ["MXKeyKit"]),
     ]
 )

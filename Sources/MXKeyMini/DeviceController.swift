@@ -1,8 +1,8 @@
 // Connects the HID++ device layer to AppState, the action performer and the HUDs.
 import AppKit
 import Darwin
-import FKeysHID
-import FKeysKit
+import MXKeyHID
+import MXKeyKit
 import IOKit
 import UserNotifications
 import os
@@ -35,7 +35,7 @@ final class DeviceController {
     private var backlightRereadAgain = false
     private var observers: [NSObjectProtocol] = []
     private var housekeeping: Timer?
-    private let log = Logger(subsystem: "com.huytam.fkeys", category: "device")
+    private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "device")
 
     private enum Keys {
         static let notified = "lowBatteryNotified"
@@ -94,7 +94,7 @@ final class DeviceController {
     }
 
     /// Gives every key back to the keyboard firmware so the top row keeps working after
-    /// FKeys quits (diverts otherwise last until the keyboard reconnects).
+    /// MXKey Mini quits (diverts otherwise last until the keyboard reconnects).
     func shutdown() async {
         isQuitting = true
         performer.releaseAll()
@@ -132,7 +132,7 @@ final class DeviceController {
             return
         }
         log.info("keyboard connected")
-        // Diverts first, so the first key press after a reconnect already reaches FKeys.
+        // Diverts first, so the first key press after a reconnect already reaches MXKey Mini.
         scheduleSync(full: true)
         Task { @MainActor in
             await syncTask?.value

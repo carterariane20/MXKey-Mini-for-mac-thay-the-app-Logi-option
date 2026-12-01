@@ -1,5 +1,5 @@
 // Battery (0x1004 / 0x1000) and backlight (0x1982) helpers on top of HIDPPDevice.
-import FKeysKit
+import MXKeyKit
 
 extension HIDPPDevice {
     /// Root ping: HID++ protocol version.

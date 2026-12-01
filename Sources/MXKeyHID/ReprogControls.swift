@@ -1,5 +1,5 @@
 // REPROG_CONTROLS_V4 (0x1B04): list controls, divert keys, report diverted key down/up.
-import FKeysKit
+import MXKeyKit
 import os
 
 @MainActor
@@ -11,7 +11,7 @@ public final class ReprogControls {
 
     private let device: HIDPPDevice
     private var tracker = DivertedKeyTracker()
-    private let log = Logger(subsystem: "com.huytam.fkeys", category: "reprog")
+    private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "reprog")
 
     /// Diverts are not re-applied here: the owner (the app's DeviceController) is the only
     /// writer and sets its desired state on connect. `reapplyDiverts()` stays for callers without one.
