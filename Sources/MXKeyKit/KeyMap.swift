@@ -78,6 +78,11 @@ public func divertChanges(applied: [UInt16: Bool], desired: Set<UInt16>,
     }
 }
 
+/// Whether a divert check means the keyboard dropped its diverts. `probeDiverted` is nil when
+/// the check failed (keyboard asleep, timeout, secure input): that proves nothing, and a full
+/// re-sync then would fail on every key and report them all as not assignable.
+public func divertsLost(probeDiverted: Bool?) -> Bool { probeDiverted == false }
+
 /// At most one write in flight plus the latest pending value; older pending values are dropped.
 public struct LatestValueCoalescer<Value: Equatable & Sendable>: Sendable {
     public private(set) var inFlight: Value?

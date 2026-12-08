@@ -177,6 +177,13 @@ private let sampleActions: [KeyAction] = [
     #expect(native.allSatisfy { !$0.divert })
 }
 
+@Test func failedDivertCheckDoesNotMeanDivertsLost() {
+    #expect(divertsLost(probeDiverted: false))
+    #expect(!divertsLost(probeDiverted: true))
+    // Check failed (keyboard asleep / timeout): no full re-sync.
+    #expect(!divertsLost(probeDiverted: nil))
+}
+
 @Test func holdRepeaterStopsAfterMaxDuration() {
     var r = HoldRepeater(initialDelay: 1000, interval: 150, maxDuration: 5000)
     var fires = r.keyDown(at: 0) ? 1 : 0

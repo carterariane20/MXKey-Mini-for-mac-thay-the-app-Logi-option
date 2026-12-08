@@ -203,12 +203,15 @@ final class DeviceController {
     private func verifyDiverts() {
         guard device.isConnected, !isQuitting, let probe = desiredDiverts.sorted().first else { return }
         Task { @MainActor in
+            var diverted: Bool?
             do {
-                if try await reprog.reporting(cid: probe).isDiverted { return }
-                log.info("diverts lost (cid \(probe)); re-applying")
+                diverted = try await reprog.reporting(cid: probe).isDiverted
             } catch {
+                // The next housekeeping tick checks again.
                 log.error("divert check failed: \(String(describing: error), privacy: .public)")
             }
+            guard divertsLost(probeDiverted: diverted) else { return }
+            log.info("diverts lost (cid \(probe)); re-applying")
             scheduleSync(full: true)
         }
     }
