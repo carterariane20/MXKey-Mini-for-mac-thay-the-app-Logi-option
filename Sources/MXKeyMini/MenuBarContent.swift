@@ -39,6 +39,13 @@ extension AppState {
 
     static let logiOptionsWarning = "Logi Options+ đang chạy: phím có thể chạy 2 lần"
 
+    /// Opens System Settings > Privacy & Security at `pane` (e.g. "Privacy_Accessibility").
+    static func openPrivacyPane(_ pane: String) {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
     /// Problems shown at the top of the menu.
     var menuWarnings: [String] {
         var warnings: [String] = []
@@ -205,11 +212,7 @@ struct MenuBarContent: View {
     }
 
     private func permissionButton(_ title: String, pane: String) -> some View {
-        Button(title) {
-            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-                NSWorkspace.shared.open(url)
-            }
-        }
+        Button(title) { AppState.openPrivacyPane(pane) }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 

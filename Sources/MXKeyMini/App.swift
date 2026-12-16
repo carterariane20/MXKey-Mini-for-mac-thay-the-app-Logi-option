@@ -229,26 +229,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     private func renderSnapshots(to dir: URL) {
         func png(_ name: String) -> URL { dir.appendingPathComponent(name + ".png") }
-
         // Settings and the panel are always dark.
-        for tab in SettingsTab.allCases {
-            SnapshotRenderer.renderSwiftUI(SettingsView(initialTab: tab).environment(state), dark: true,
-                                    to: png("settings-\(tab.rawValue)"))
+        func renderDark<V: View>(_ view: V, _ name: String) {
+            SnapshotRenderer.renderSwiftUI(view.environment(state), dark: true, to: png(name))
         }
-        SnapshotRenderer.renderSwiftUI(MenuBarContent().environment(state), dark: true, to: png("menu"))
-        SnapshotRenderer.renderSwiftUI(MenuBarContent(previewHover: .lowerBacklight).environment(state), dark: true,
-                                to: png("menu-hover-lower"))
-        SnapshotRenderer.renderSwiftUI(MenuBarContent(previewHover: .fnLock).environment(state), dark: true,
-                                to: png("menu-hover-fnlock-off"))
+
+        for tab in SettingsTab.allCases {
+            renderDark(SettingsView(initialTab: tab), "settings-\(tab.rawValue)")
+        }
+        renderDark(MenuBarContent(), "menu")
+        renderDark(MenuBarContent(previewHover: .lowerBacklight), "menu-hover-lower")
+        renderDark(MenuBarContent(previewHover: .fnLock), "menu-hover-fnlock-off")
         state.fnLock = true
-        SnapshotRenderer.renderSwiftUI(MenuBarContent(previewHover: .fnLock).environment(state), dark: true,
-                                to: png("menu-fnlock-on"))
+        renderDark(MenuBarContent(previewHover: .fnLock), "menu-fnlock-on")
         state.fnLock = false
         state.isConnected = false
         state.logiOptionsRunning = true
-        SnapshotRenderer.renderSwiftUI(MenuBarContent().environment(state), dark: true, to: png("menu-disconnected"))
-        SnapshotRenderer.renderSwiftUI(SettingsView(initialTab: .backlight).environment(state), dark: true,
-                                       to: png("settings-backlight-disconnected"))
+        renderDark(MenuBarContent(), "menu-disconnected")
+        renderDark(SettingsView(initialTab: .backlight), "settings-backlight-disconnected")
         state.isConnected = true
         state.logiOptionsRunning = false
         SnapshotRenderer.renderSwiftUI(GlowGallery(), dark: true, to: png("glow-gallery"))

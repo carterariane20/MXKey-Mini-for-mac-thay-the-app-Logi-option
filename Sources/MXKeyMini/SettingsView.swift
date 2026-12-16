@@ -42,6 +42,10 @@ private struct SettingsFooter: View {
 
 private let settingsWidth: CGFloat = 560
 
+private func warningLabel(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.triangle").foregroundStyle(Glow.warning)
+}
+
 struct SettingsView: View {
     @State private var tab: SettingsTab
     /// Window title: a plain NSWindow does not take `navigationTitle`.
@@ -136,16 +140,12 @@ private struct DisconnectedNotice: View {
         if !state.isConnected || state.deviceProblem != nil || state.logiOptionsRunning {
             GlowSection {
                 if let problem = state.deviceProblem {
-                    Label(problem, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Glow.warning)
+                    warningLabel(problem)
                 } else if !state.isConnected {
-                    Label("Chưa kết nối bàn phím. Các điều khiển bàn phím bị tắt cho đến khi kết nối lại.",
-                          systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Glow.warning)
+                    warningLabel("Chưa kết nối bàn phím. Các điều khiển bàn phím bị tắt cho đến khi kết nối lại.")
                 }
                 if state.logiOptionsRunning {
-                    Label(AppState.logiOptionsWarning, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(Glow.warning)
+                    warningLabel(AppState.logiOptionsWarning)
                 }
             }
         }
@@ -181,10 +181,8 @@ private struct KeysSettings: View {
                 VStack(alignment: .leading, spacing: 4) {
                     SettingsFooter("Mặc định: \(key.defaultAction.displayName)")
                     if state.divertFailures.contains(key.cid) {
-                        Label("Không gán được: bàn phím không nhận lệnh chuyển phím này.",
-                              systemImage: "exclamationmark.triangle")
+                        warningLabel("Không gán được: bàn phím không nhận lệnh chuyển phím này.")
                             .font(.system(size: 12))
-                            .foregroundStyle(Glow.warning)
                     }
                 }
             }
@@ -608,11 +606,7 @@ private struct PermissionRow: View {
                     Label("Chưa cấp", systemImage: "exclamationmark.triangle.fill")
                         .foregroundStyle(Glow.warning)
                 }
-                Button("Mở Cài đặt hệ thống") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
-                        NSWorkspace.shared.open(url)
-                    }
-                }
+                Button("Mở Cài đặt hệ thống") { AppState.openPrivacyPane(pane) }
             }
         } label: {
             VStack(alignment: .leading, spacing: 2) {
