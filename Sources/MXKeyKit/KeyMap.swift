@@ -113,10 +113,7 @@ public struct LatestValueCoalescer<Value: Equatable & Sendable>: Sendable {
     }
 
     /// Drops everything (e.g. after a failed write).
-    public mutating func reset() {
-        inFlight = nil
-        pending = nil
-    }
+    public mutating func reset() { self = Self() }
 }
 
 public struct KeyMapStore {
@@ -218,12 +215,9 @@ extension KeyAction {
 
     // CGEventFlags raw values: shift 0x20000, control 0x40000, option 0x80000, command 0x100000.
     private static func shortcutSymbols(keyCode: UInt16, modifiers: UInt64) -> String {
-        var s = ""
-        if modifiers & 0x40000 != 0 { s += "⌃" }
-        if modifiers & 0x80000 != 0 { s += "⌥" }
-        if modifiers & 0x20000 != 0 { s += "⇧" }
-        if modifiers & 0x100000 != 0 { s += "⌘" }
-        return s + (keyCodeNames[keyCode] ?? "#\(keyCode)")
+        let symbols = [(0x40000, "⌃"), (0x80000, "⌥"), (0x20000, "⇧"), (0x100000, "⌘")]
+            .filter { modifiers & $0.0 != 0 }.map(\.1).joined()
+        return symbols + (keyCodeNames[keyCode] ?? "#\(keyCode)")
     }
 
     private static let keyCodeNames: [UInt16: String] = [
