@@ -63,6 +63,14 @@ enum GlowState: Equatable {
         case .on: Glow.coral
         }
     }
+
+    var borderColor: Color {
+        switch self {
+        case .idle: Glow.border
+        case .hover: Glow.blue.opacity(0.45)
+        case .on: Glow.coral.opacity(0.5)
+        }
+    }
 }
 
 private struct GlowForcedHoverKey: EnvironmentKey {
@@ -150,7 +158,7 @@ struct GlowCell<Content: View>: View {
             // In a bar the glow may spill past the cell; the bar clips it.
             .mask { shape.padding(chrome == nil ? -24 : 0) }
             .overlay {
-                if chrome != nil { shape.strokeBorder(borderColor, lineWidth: 1) }
+                if chrome != nil { shape.strokeBorder(state.borderColor, lineWidth: 1) }
             }
             .contentShape(shape)
             .opacity(isEnabled ? 1 : Glow.disabledOpacity)
@@ -159,14 +167,6 @@ struct GlowCell<Content: View>: View {
                 hovered = inside
                 onHover?(inside)
             }
-    }
-
-    private var borderColor: Color {
-        switch state {
-        case .idle: Glow.border
-        case .hover: Glow.blue.opacity(0.45)
-        case .on: Glow.coral.opacity(0.5)
-        }
     }
 }
 
@@ -254,10 +254,7 @@ private struct GlowButtonBody: View {
                 GlowBackdrop(state: state)
             }
             .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(state == .hover ? Glow.blue.opacity(0.45)
-                                   : state == .on ? Glow.coral.opacity(0.5) : Glow.border, lineWidth: 1)
-            }
+            .overlay { shape.strokeBorder(state.borderColor, lineWidth: 1) }
             .contentShape(shape)
             .brightness(configuration.isPressed ? 0.08 : 0)
             .opacity(isEnabled ? 1 : Glow.disabledOpacity)
@@ -296,9 +293,16 @@ struct GlowBar<Content: View>: View {
         HStack(spacing: 2) { content }
             .padding(.horizontal, 8)
             .frame(height: Glow.barHeight)
-            .background(Capsule().fill(Glow.bar))
+            .glowPill(fill: Glow.bar, border: Glow.barBorder)
+    }
+}
+
+extension View {
+    /// Capsule surface with a thin border; content is clipped to it.
+    func glowPill(fill: Color, border: Color) -> some View {
+        background(Capsule().fill(fill))
             .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(Glow.barBorder, lineWidth: 1))
+            .overlay(Capsule().strokeBorder(border, lineWidth: 1))
     }
 }
 
@@ -443,9 +447,7 @@ struct GlowSegmented: View {
             }
         }
         .padding(.horizontal, 6)
-        .background(Capsule().fill(Glow.bar))
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Glow.barBorder, lineWidth: 1))
+        .glowPill(fill: Glow.bar, border: Glow.barBorder)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
     }
@@ -532,9 +534,7 @@ struct GlowStepper: View {
             GlowIconButton(symbol: "plus", width: 32, height: 26) { value = min(value + step, range.upperBound) }
                 .disabled(value >= range.upperBound)
         }
-        .background(Capsule().fill(Glow.control))
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Glow.border, lineWidth: 1))
+        .glowPill(fill: Glow.control, border: Glow.border)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue("\(value)")
