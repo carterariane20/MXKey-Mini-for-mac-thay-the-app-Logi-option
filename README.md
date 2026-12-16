@@ -111,6 +111,15 @@ Cấu trúc mã nguồn:
 | `Sources/mxkey-probe` | CLI kiểm tra bàn phím |
 | `Tests/MXKeyKitTests` | Unit test (Swift Testing) |
 
+## Lịch sử phiên bản
+
+Bản mới nhất: **0.4**. Tải ở mục [Releases](../../releases/latest).
+
+- **0.4** (16/12/2026): rút gọn mã nguồn (bỏ code không dùng, gộp các đoạn lặp). Tính năng và giao diện giữ nguyên.
+- **0.3** (08/12/2026): sửa lỗi thỉnh thoảng báo "Có phím không gán được" dù phím vẫn chạy bình thường (khi bàn phím đang ngủ, mất kết nối BLE tạm thời hoặc đang gõ ô mật khẩu).
+- **0.2** (01/12/2026): bỏ viền mảnh quanh popup (HUD) đèn nền và Caps Lock.
+- **0.1** (01/12/2026): bản đầu tiên.
+
 ## Giấy phép
 
 [MIT](LICENSE)
