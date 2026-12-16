@@ -6,15 +6,13 @@ import os
 public final class ReprogControls {
     /// Called for every diverted key edge: (cid, isDown).
     public var onKey: ((UInt16, Bool) -> Void)?
-    /// CIDs this object diverted and has not un-diverted.
-    public private(set) var divertedCIDs: Set<UInt16> = []
 
     private let device: HIDPPDevice
     private var tracker = DivertedKeyTracker()
     private let log = Logger(subsystem: "com.huytam.mxkeymini", category: "reprog")
 
     /// Diverts are not re-applied here: the owner (the app's DeviceController) is the only
-    /// writer and sets its desired state on connect. `reapplyDiverts()` stays for callers without one.
+    /// writer and sets its desired state on connect.
     public init(device: HIDPPDevice) {
         self.device = device
         device.addNotificationHandler { [weak self] message in self?.handle(message) }
@@ -60,29 +58,6 @@ public final class ReprogControls {
                                                 params: ControlReporting.setDivertRequest(cid: cid, divert: on, remap: remap ?? cid),
                                                 accept: { ControlReporting(params: $0)?.cid == cid })
         guard ControlReporting(params: response)?.cid == cid else { throw HIDPPDeviceError.badResponse("setCidReporting \(cid)") }
-        if on { divertedCIDs.insert(cid) } else { divertedCIDs.remove(cid) }
-    }
-
-    /// Diverts again every CID diverted before (not called automatically).
-    /// A CID that fails is retried once after 300 ms; the others are diverted regardless.
-    /// Throws the last error if any CID still failed.
-    public func reapplyDiverts() async throws {
-        var failed: [UInt16] = []
-        var lastError: (any Error)?
-        for cid in divertedCIDs.sorted() {
-            do { try await setDivert(cid: cid, on: true) } catch {
-                log.error("re-divert \(cid) failed: \(String(describing: error), privacy: .public)")
-                failed.append(cid)
-            }
-        }
-        if !failed.isEmpty { try await Task.sleep(for: .milliseconds(300)) }
-        for cid in failed {
-            do { try await setDivert(cid: cid, on: true) } catch {
-                log.error("re-divert \(cid) failed again: \(String(describing: error), privacy: .public)")
-                lastError = error
-            }
-        }
-        if let lastError { throw lastError }
     }
 
     /// Releases keys still held (done automatically on disconnect so no key stays down).

@@ -42,12 +42,10 @@ public func ioReturnString(_ code: IOReturn) -> String {
 }
 
 /// One HID++ channel to the keyboard. Survives disconnects: IOHIDManager re-matches the device
-/// when it comes back, and `onConnect` fires again. Call `start()` once; IOKit callbacks run on
+/// when it comes back, and the connection handlers fire again. Call `start()` once; IOKit callbacks run on
 /// the main run loop.
 @MainActor
 public final class HIDPPDevice {
-    public var onConnect: (() -> Void)?
-    public var onDisconnect: (() -> Void)?
     /// Last IOHIDDeviceOpen result that was not success (e.g. kIOReturnNotPermitted without Input
     /// Monitoring, kIOReturnExclusiveAccess when another app seized the device); nil after a successful open.
     public private(set) var lastOpenError: IOReturn? {
@@ -135,7 +133,7 @@ public final class HIDPPDevice {
         IOHIDManagerRegisterDeviceRemovalCallback(manager, nil, nil)
     }
 
-    /// Called with true after connect (after `onConnect`) and false after disconnect, e.g. to re-divert keys.
+    /// Called with true after connect and false after disconnect, e.g. to re-divert keys.
     public func addConnectionHandler(_ handler: @escaping (Bool) -> Void) {
         connectionHandlers.append(handler)
     }
@@ -323,7 +321,6 @@ public final class HIDPPDevice {
             try? await Task.sleep(for: .milliseconds(300))
             guard let self, let current = self.device, CFEqual(current, device) else { return }
             self.isConnected = true
-            self.onConnect?()
             for handler in self.connectionHandlers { handler(true) }
         }
     }
@@ -332,7 +329,6 @@ public final class HIDPPDevice {
         guard let current = self.device, CFEqual(current, device) else { return }
         close(current)
         log.info("HID++ device disconnected")
-        onDisconnect?()
         for handler in connectionHandlers { handler(false) }
         // Another matching ref (e.g. the same keyboard re-matched first) may already be there.
         // Not the removed one: opening it fails (kIOReturnBadArgument) and would show as an error.

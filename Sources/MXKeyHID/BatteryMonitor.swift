@@ -37,11 +37,6 @@ public final class BatteryMonitor {
         }
     }
 
-    public func stop() {
-        pollTask?.cancel()
-        pollTask = nil
-    }
-
     private func poll() async -> Duration {
         if device.isConnected { await refresh() }
         return pollInterval
