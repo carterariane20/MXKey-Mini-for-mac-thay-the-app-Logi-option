@@ -193,11 +193,7 @@ public struct FeatureSetEntry: Equatable, Sendable {
 
     /// Type bits: 0x80 obsolete, 0x40 hidden (SW), 0x20 engineering.
     public var typeNames: [String] {
-        var names: [String] = []
-        if type & 0x80 != 0 { names.append("obsolete") }
-        if type & 0x40 != 0 { names.append("hidden") }
-        if type & 0x20 != 0 { names.append("engineering") }
-        return names
+        [(0x80, "obsolete"), (0x40, "hidden"), (0x20, "engineering")].filter { type & $0.0 != 0 }.map(\.1)
     }
 }
 
@@ -303,15 +299,8 @@ public struct ControlReporting: Equatable, Sendable {
 /// divertedButtonsEvent (fn0 notification of 0x1B04): up to 4 pressed CIDs, zero terminated.
 public enum DivertedButtons {
     public static func pressed(params: [UInt8]) -> [UInt16] {
-        var cids: [UInt16] = []
-        var offset = 0
-        while offset + 1 < params.count, cids.count < 4 {
-            let cid = HIDPP.be16(params, offset)
-            if cid == 0 { break }
-            cids.append(cid)
-            offset += 2
-        }
-        return cids
+        let offsets = stride(from: 0, to: min(params.count - 1, 8), by: 2)
+        return Array(offsets.map { HIDPP.be16(params, $0) }.prefix { $0 != 0 })
     }
 }
 
@@ -345,6 +334,18 @@ public struct DivertedKeyTracker: Sendable {
 public struct BatteryStatus: Equatable, Sendable {
     public enum Charging: Equatable, Sendable {
         case discharging, charging, slowCharging, nearlyFull, full, error
+
+        /// HID++ charging status shared by 0x1004 and 0x1000: 0...4, anything else is an error.
+        init(hidppStatus: UInt8) {
+            self = switch hidppStatus {
+            case 0: .discharging
+            case 1: .charging
+            case 2: .nearlyFull
+            case 3: .full
+            case 4: .slowCharging
+            default: .error
+            }
+        }
     }
 
     public var percent: Int
@@ -386,15 +387,7 @@ public struct UnifiedBatteryStatus: Equatable, Sendable {
     public var isCharging: Bool { charging == .charging || charging == .nearlyFull || charging == .slowCharging }
 
     public var batteryStatus: BatteryStatus {
-        let charging: BatteryStatus.Charging = switch self.charging {
-        case .discharging: .discharging
-        case .charging: .charging
-        case .nearlyFull: .nearlyFull
-        case .full: .full
-        case .slowCharging: .slowCharging
-        case nil: .error
-        }
-        return BatteryStatus(percent: Int(percent), charging: charging)
+        BatteryStatus(percent: Int(percent), charging: .init(hidppStatus: chargingRaw))
     }
 
     public var levelName: String {
@@ -435,15 +428,7 @@ public struct BatteryLevelStatus: Equatable, Sendable {
     public var isCharging: Bool { status == 1 || status == 2 || status == 4 }
 
     public var batteryStatus: BatteryStatus {
-        let charging: BatteryStatus.Charging = switch status {
-        case 0: .discharging
-        case 1: .charging
-        case 2: .nearlyFull
-        case 3: .full
-        case 4: .slowCharging
-        default: .error
-        }
-        return BatteryStatus(percent: Int(percent), charging: charging)
+        BatteryStatus(percent: Int(percent), charging: .init(hidppStatus: status))
     }
 }
 
