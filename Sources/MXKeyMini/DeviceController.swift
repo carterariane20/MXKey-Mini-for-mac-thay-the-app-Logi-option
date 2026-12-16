@@ -277,25 +277,15 @@ final class DeviceController {
 
     private func observeSystem() {
         let workspace = NSWorkspace.shared.notificationCenter
-        observers.append(workspace.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.didWake() }
-        })
-        observers.append(workspace.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.alerts.willSleep() }
-        })
+        observe(workspace, NSWorkspace.didWakeNotification) { $0.didWake() }
+        observe(workspace, NSWorkspace.willSleepNotification) { $0.alerts.willSleep() }
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
-            observers.append(workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.checkLogiOptions() }
-            })
+            observe(workspace, name) { $0.checkLogiOptions() }
         }
-        let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.userLooked() }
-        })
-        // The menu bar menu opening (the app is not activated for it).
-        observers.append(center.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.userLooked() }
-        })
+        // didBeginTracking: the menu bar menu opening (the app is not activated for it).
+        for name in [NSApplication.didBecomeActiveNotification, NSMenu.didBeginTrackingNotification] {
+            observe(.default, name) { $0.userLooked() }
+        }
         let timer = Timer(timeInterval: 60, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
@@ -310,6 +300,13 @@ final class DeviceController {
         }
         RunLoop.main.add(timer, forMode: .common)
         housekeeping = timer
+    }
+
+    private func observe(_ center: NotificationCenter, _ name: Notification.Name,
+                         _ action: @escaping @MainActor (DeviceController) -> Void) {
+        observers.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self { action(self) } }
+        })
     }
 
     private func didWake() {
@@ -589,32 +586,23 @@ final class DeviceController {
 
     private func notifyLowBattery(_ percent: Int) {
         log.info("low battery \(percent)%")
-        let content = UNMutableNotificationContent()
-        content.title = "Pin bàn phím yếu"
-        content.body = "\(state.deviceName) còn \(percent)%. Hãy sạc bàn phím."
-        content.sound = .default
-        let request = UNNotificationRequest(identifier: "low-battery", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request)
+        deliver("low-battery", title: "Pin bàn phím yếu", body: "\(state.deviceName) còn \(percent)%. Hãy sạc bàn phím.")
     }
 
     private func notifyCharge(_ alert: ChargeAlerts.Alert) {
-        let identifier: String
-        let content = UNMutableNotificationContent()
-        switch alert {
-        case .started(let percent):
-            identifier = "charge-started"
-            content.title = "Bàn phím đang sạc"
-            content.body = "\(state.deviceName): \(percent)%"
-        case .reached80:
-            identifier = "charge-80"
-            content.title = "Pin bàn phím đạt 80%"
-            content.body = "\(state.deviceName) đã sạc tới 80%."
-        case .full:
-            identifier = "charge-full"
-            content.title = "Pin bàn phím đã đầy"
-            content.body = "Có thể rút sạc \(state.deviceName)."
+        let (identifier, title, body) = switch alert {
+        case .started(let percent): ("charge-started", "Bàn phím đang sạc", "\(state.deviceName): \(percent)%")
+        case .reached80: ("charge-80", "Pin bàn phím đạt 80%", "\(state.deviceName) đã sạc tới 80%.")
+        case .full: ("charge-full", "Pin bàn phím đã đầy", "Có thể rút sạc \(state.deviceName).")
         }
         log.info("charge alert \(identifier, privacy: .public)")
+        deliver(identifier, title: title, body: body)
+    }
+
+    private func deliver(_ identifier: String, title: String, body: String) {
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
     }
@@ -633,25 +621,13 @@ final class DeviceController {
 
     private func post(_ list: [HiddenIconAlerts.Alert]) {
         for alert in list {
-            let content = UNMutableNotificationContent()
-            let identifier: String
-            switch alert {
-            case .error(let text):
-                identifier = "alert-error"
-                content.title = "MXKey Mini gặp lỗi"
-                content.body = text
-            case .divertFailed:
-                identifier = "alert-divert"
-                content.title = "MXKey Mini"
-                content.body = "Có phím không gán được. Mở lại MXKey Mini để xem."
-            case .disconnected:
-                identifier = "alert-disconnected"
-                content.title = "Bàn phím mất kết nối"
-                content.body = "\(state.deviceName) đã ngắt kết nối."
+            let (identifier, title, body) = switch alert {
+            case .error(let text): ("alert-error", "MXKey Mini gặp lỗi", text)
+            case .divertFailed: ("alert-divert", "MXKey Mini", "Có phím không gán được. Mở lại MXKey Mini để xem.")
+            case .disconnected: ("alert-disconnected", "Bàn phím mất kết nối", "\(state.deviceName) đã ngắt kết nối.")
             }
             log.info("alert \(identifier, privacy: .public)")
-            content.sound = .default
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+            deliver(identifier, title: title, body: body)
         }
     }
 }
