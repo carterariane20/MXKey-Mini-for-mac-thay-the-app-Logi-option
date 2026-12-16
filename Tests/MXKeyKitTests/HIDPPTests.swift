@@ -187,3 +187,23 @@ private func report(_ head: [UInt8]) -> [UInt8] { head + [UInt8](repeating: 0, c
     #expect(hex2(0x0A) == "0A")
     #expect(hex4(0x1B04) == "1B04")
 }
+
+@Test func batteryStatusMapsEveryChargingCode() {
+    let expected: [BatteryStatus.Charging] = [.discharging, .charging, .nearlyFull, .full, .slowCharging, .error, .error, .error]
+    for (code, charging) in expected.enumerated() {
+        let raw = UInt8(code)
+        #expect(UnifiedBatteryStatus(params: [40, 0x04, raw])?.batteryStatus == BatteryStatus(percent: 40, charging: charging))
+        #expect(BatteryLevelStatus(params: [40, 0, raw])?.batteryStatus == BatteryStatus(percent: 40, charging: charging))
+    }
+}
+
+@Test func divertedButtonsIgnoresTrailingOddByte() {
+    #expect(DivertedButtons.pressed(params: []) == [])
+    #expect(DivertedButtons.pressed(params: [0]) == [])
+    #expect(DivertedButtons.pressed(params: [0, 1, 0]) == [1])
+    #expect(DivertedButtons.pressed(params: [0, 1, 0, 0, 0, 2]) == [1])
+}
+
+@Test func typeNamesListsEveryFlagInOrder() {
+    #expect(FeatureSetEntry(params: [0, 0, 0xE0, 0])?.typeNames == ["obsolete", "hidden", "engineering"])
+}

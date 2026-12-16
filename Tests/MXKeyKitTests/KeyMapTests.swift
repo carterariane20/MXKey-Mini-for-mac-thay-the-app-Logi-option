@@ -212,3 +212,18 @@ private let sampleActions: [KeyAction] = [
     c.reset()
     #expect(c.submit(5) == 5)
 }
+
+@Test func shortcutNameShowsOnlySetModifiers() {
+    #expect(KeyAction.shortcut(keyCode: 0, modifiers: 0).displayName == "Phím tắt: A")
+    #expect(KeyAction.shortcut(keyCode: 49, modifiers: 0x120000).displayName == "Phím tắt: ⇧⌘Space")
+    #expect(KeyAction.shortcut(keyCode: 200, modifiers: 0x80000).displayName == "Phím tắt: ⌥#200")
+}
+
+@Test func coalescerResetDropsPending() {
+    var c = LatestValueCoalescer<Int>()
+    _ = c.submit(1)
+    _ = c.submit(2)
+    c.reset()
+    #expect(c.latest == nil && c.inFlight == nil && c.pending == nil)
+    #expect(c.finish() == nil)
+}
