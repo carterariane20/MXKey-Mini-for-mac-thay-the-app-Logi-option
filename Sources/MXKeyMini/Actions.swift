@@ -6,18 +6,12 @@ import os
 
 @MainActor
 final class ActionPerformer {
-    static var hasAccessibility: Bool { AXIsProcessTrusted() }
-
     /// Shows the system prompt only the first time ever (it is noisy on every launch);
     /// after that the menu and Settings point to System Settings instead.
     static func requestAccessibilityOnce(defaults: UserDefaults = .standard) {
         let key = "didPromptAccessibility"
-        guard !hasAccessibility, !defaults.bool(forKey: key) else { return }
+        guard !AXIsProcessTrusted(), !defaults.bool(forKey: key) else { return }
         defaults.set(true, forKey: key)
-        requestAccessibility()
-    }
-
-    static func requestAccessibility() {
         // Literal value of kAXTrustedCheckOptionPrompt (the C global is not concurrency-safe in Swift 6).
         _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
     }
@@ -96,10 +90,7 @@ final class ActionPerformer {
 
     // MARK: Perform
 
-    func perform(_ action: KeyAction) { perform(action, cid: nil) }
-
     /// Returns false when repeating this action further is pointless (backlight at its limit).
-    @discardableResult
     private func perform(_ action: KeyAction, cid: UInt16?) -> Bool {
         log.info("action cid=\(cid.map(String.init) ?? "-", privacy: .public) \(String(describing: action), privacy: .public)")
         switch action {

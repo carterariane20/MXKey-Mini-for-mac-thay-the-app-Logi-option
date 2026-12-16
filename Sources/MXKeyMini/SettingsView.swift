@@ -174,7 +174,7 @@ private struct KeysSettings: View {
                 .padding(.vertical, 8)
             }
 
-            GlowSection(header: keyTitle(key)) {
+            GlowSection(header: key.title) {
                 KeyActionEditor(key: key)
                     .id(key.cid)
             } footer: {
@@ -204,8 +204,6 @@ private struct KeysSettings: View {
             }
         }
     }
-
-    private func keyTitle(_ key: PhysicalKey) -> String { key.title }
 }
 
 extension PhysicalKey {

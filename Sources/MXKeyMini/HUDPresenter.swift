@@ -62,11 +62,6 @@ final class HUDPresenter {
         }
     }
 
-    func hideNow() {
-        hideTask?.cancel()
-        panel?.orderOut(nil)
-    }
-
     private func ensurePanel() -> HUDPanel {
         if let panel { return panel }
         let size = NSSize(width: HUDMetrics.size, height: HUDMetrics.size)

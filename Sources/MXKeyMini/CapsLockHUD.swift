@@ -87,17 +87,6 @@ final class CapsLockHUD {
         start()
     }
 
-    func stop() {
-        if let tapSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), tapSource, .commonModes) }
-        if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        tap = nil
-        tapSource = nil
-        if let globalMonitor { NSEvent.removeMonitor(globalMonitor) }
-        globalMonitor = nil
-        isTapActive = false
-        presenter.hideNow()
-    }
-
     private func handle(capsOn: Bool) {
         guard capsOn != lastState else { return }
         lastState = capsOn
@@ -115,22 +104,12 @@ final class CapsLockHUD {
 
     private static let demoHUD = CapsLockHUD()
 
-    /// Shows the HUD once, for screenshots.
-    static func demo(_ isOn: Bool) {
-        demoHUD.show(isOn: isOn)
-    }
-
-    /// Runs `demo` when `MXKEY_HUD_DEMO=on|off` is set in the environment.
+    /// Shows the HUD once, for screenshots, when `MXKEY_HUD_DEMO=on|off` is set in the environment.
     static func demoIfRequested() {
         switch ProcessInfo.processInfo.environment["MXKEY_HUD_DEMO"] {
-        case "on": demo(true)
-        case "off": demo(false)
+        case "on": demoHUD.show(isOn: true)
+        case "off": demoHUD.show(isOn: false)
         default: break
         }
-    }
-
-    /// Renders the HUD content to PNG without a window.
-    static func renderSnapshot(isOn: Bool, dark: Bool, to url: URL) {
-        HUDPresenter.renderSnapshot(CapsLockHUDView(isOn: isOn), dark: dark, to: url)
     }
 }
